@@ -2,12 +2,12 @@
 <html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
 
 <meta charset="utf-8">
-<meta name="generator" content="quarto-1.3.450">
+<meta name="generator" content="quarto-1.5.57">
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
 
-<title>Small Area Estimation for Urban Analytics - Cross method comparison</title>
+<title>SAE methods comparison – Small Area Estimation for Urban Analytics</title>
 <style>
 code{white-space: pre-wrap;}
 span.smallcaps{font-variant: small-caps;}
@@ -19,6 +19,40 @@ ul.task-list li input[type="checkbox"] {
   width: 0.8em;
   margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
   vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { display: inline-block; text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
 }
 </style>
 
@@ -47,7 +81,13 @@ ul.task-list li input[type="checkbox"] {
   "collapse-after": 3,
   "panel-placement": "end",
   "type": "overlay",
-  "limit": 20,
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
   "language": {
     "search-no-results-text": "No results",
     "search-matching-documents-text": "matching documents",
@@ -56,13 +96,14 @@ ul.task-list li input[type="checkbox"] {
     "search-more-match-text": "more match in this document",
     "search-more-matches-text": "more matches in this document",
     "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
     "search-detached-cancel-button-title": "Cancel",
     "search-submit-button-title": "Submit",
     "search-label": "Search"
   }
 }</script>
 
-  <script>window.backupDefine = window.define; window.define = undefined;</script><script src="https://cdn.jsdelivr.net/npm/katex@0.15.1/dist/katex.min.js"></script>
+  <script>window.backupDefine = window.define; window.define = undefined;</script><script src="https://cdn.jsdelivr.net/npm/katex@latest/dist/katex.min.js"></script>
   <script>document.addEventListener("DOMContentLoaded", function () {
  var mathElements = document.getElementsByClassName("math");
  var macros = [];
@@ -77,7 +118,34 @@ ul.task-list li input[type="checkbox"] {
    });
 }}});
   </script>
-  <script>window.define = window.backupDefine; window.backupDefine = undefined;</script><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.15.1/dist/katex.min.css">
+  <script>window.define = window.backupDefine; window.backupDefine = undefined;</script><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@latest/dist/katex.min.css">
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN") {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
 
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -86,9 +154,9 @@ ul.task-list li input[type="checkbox"] {
 
 <div id="quarto-search-results"></div>
   <header id="quarto-header" class="headroom fixed-top">
-    <nav class="navbar navbar-expand-lg navbar-dark ">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
       <div class="navbar-container container-fluid">
-      <div class="navbar-brand-container">
+      <div class="navbar-brand-container mx-auto">
     <a href="./index.html" class="navbar-brand navbar-brand-logo">
     <img src="./assets/favicon.svg" alt="" class="navbar-logo">
     </a>
@@ -97,76 +165,76 @@ ul.task-list li input[type="checkbox"] {
     </a>
   </div>
             <div id="quarto-search" class="" title="Search"></div>
-          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
   <span class="navbar-toggler-icon"></span>
 </button>
           <div class="collapse navbar-collapse" id="navbarCollapse">
             <ul class="navbar-nav navbar-nav-scroll me-auto">
   <li class="nav-item">
-    <a class="nav-link active" href="./index.html" rel="" target="" aria-current="page">
- <span class="menu-text">Home</span></a>
+    <a class="nav-link active" href="./index.html" aria-current="page"> 
+<span class="menu-text">Home</span></a>
   </li>  
   <li class="nav-item dropdown ">
-    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-data-processing" role="button" data-bs-toggle="dropdown" aria-expanded="false" rel="" target="">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-data-processing" role="link" data-bs-toggle="dropdown" aria-expanded="false">
  <span class="menu-text">Data Processing</span>
     </a>
     <ul class="dropdown-menu" aria-labelledby="nav-menu-data-processing">    
         <li>
-    <a class="dropdown-item" href="./dataprep-survey.html" rel="" target="">
+    <a class="dropdown-item" href="./dataprep-survey.html">
  <span class="dropdown-text">Survey data</span></a>
   </li>  
         <li>
-    <a class="dropdown-item" href="./dataprep-aux.html" rel="" target="">
+    <a class="dropdown-item" href="./dataprep-aux.html">
  <span class="dropdown-text">Auxiliary data</span></a>
   </li>  
         <li>
-    <a class="dropdown-item" href="./toolkit.html" rel="" target="">
+    <a class="dropdown-item" href="./toolkit.html">
  <span class="dropdown-text">Guide: SAE input preparation</span></a>
   </li>  
     </ul>
   </li>
   <li class="nav-item dropdown ">
-    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-tutorials" role="button" data-bs-toggle="dropdown" aria-expanded="false" rel="" target="">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-tutorials" role="link" data-bs-toggle="dropdown" aria-expanded="false">
  <span class="menu-text">Tutorials</span>
     </a>
     <ul class="dropdown-menu" aria-labelledby="nav-menu-tutorials">    
         <li>
-    <a class="dropdown-item" href="./direct-estimation.html" rel="" target="">
+    <a class="dropdown-item" href="./direct-estimation.html">
  <span class="dropdown-text">1. Direct estimation</span></a>
   </li>  
         <li>
-    <a class="dropdown-item" href="./area-sae-fh.html" rel="" target="">
+    <a class="dropdown-item" href="./area-sae-fh.html">
  <span class="dropdown-text">2. Area-level SAE</span></a>
   </li>  
         <li>
-    <a class="dropdown-item" href="./unit-sae-summ.html" rel="" target="">
+    <a class="dropdown-item" href="./unit-sae-summ.html">
  <span class="dropdown-text">3. Unit-level SAE with Predictor Summaries</span></a>
   </li>  
         <li>
-    <a class="dropdown-item" href="./unit-sae-mrp.html" rel="" target="">
+    <a class="dropdown-item" href="./unit-sae-mrp.html">
  <span class="dropdown-text">4. Unit-level SAE with Poststratification (MRP)</span></a>
   </li>  
         <li>
-    <a class="dropdown-item" href="./diagnostics.html" rel="" target="">
+    <a class="dropdown-item" href="./diagnostics.html">
  <span class="dropdown-text">Method Comparison</span></a>
   </li>  
     </ul>
   </li>
 </ul>
-            <div class="quarto-navbar-tools ms-auto">
-</div>
           </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
       </div> <!-- /container-fluid -->
     </nav>
   <nav class="quarto-secondary-nav">
     <div class="container-fluid d-flex">
-      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar,#quarto-sidebar-glass" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
         <i class="bi bi-layout-text-sidebar-reverse"></i>
       </button>
-      <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./direct-estimation.html">Tutorials</a></li><li class="breadcrumb-item"><a href="./diagnostics.html">Method Comparison</a></li></ol></nav>
-      <a class="flex-grow-1" role="button" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar,#quarto-sidebar-glass" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
-      </a>
-      <button type="button" class="btn quarto-search-button" aria-label="" onclick="window.quartoOpenSearch();">
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./direct-estimation.html">Tutorials</a></li><li class="breadcrumb-item"><a href="./diagnostics.html">Method Comparison</a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+      <button type="button" class="btn quarto-search-button" aria-label="Search" onclick="window.quartoOpenSearch();">
         <i class="bi bi-search"></i>
       </button>
     </div>
@@ -175,7 +243,7 @@ ul.task-list li input[type="checkbox"] {
 <!-- content -->
 <div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
 <!-- sidebar -->
-  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal sidebar-navigation docked overflow-auto">
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto">
         <div class="mt-2 flex-shrink-0 align-items-center">
         <div class="sidebar-search">
         <div id="quarto-search" class="" title="Search"></div>
@@ -191,9 +259,9 @@ ul.task-list li input[type="checkbox"] {
 </li>
         <li class="sidebar-item sidebar-item-section">
       <div class="sidebar-item-container"> 
-            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-expanded="true">
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
  <span class="menu-text">Data Processing</span></a>
-          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-expanded="true" aria-label="Toggle section">
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true" aria-label="Toggle section">
             <i class="bi bi-chevron-right ms-2"></i>
           </a> 
       </div>
@@ -220,9 +288,9 @@ ul.task-list li input[type="checkbox"] {
   </li>
         <li class="sidebar-item sidebar-item-section">
       <div class="sidebar-item-container"> 
-            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" aria-expanded="true">
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true">
  <span class="menu-text">Tutorials</span></a>
-          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" aria-expanded="true" aria-label="Toggle section">
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true" aria-label="Toggle section">
             <i class="bi bi-chevron-right ms-2"></i>
           </a> 
       </div>
@@ -262,25 +330,27 @@ ul.task-list li input[type="checkbox"] {
     </ul>
     </div>
 </nav>
-<div id="quarto-sidebar-glass" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar,#quarto-sidebar-glass"></div>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
 <!-- margin-sidebar -->
     <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
         <nav id="TOC" role="doc-toc" class="toc-active">
     <h2 id="toc-title">On this page</h2>
    
   <ul>
-  <li><a href="#smoothing-and-target-population-adjustment" id="toc-smoothing-and-target-population-adjustment" class="nav-link active" data-scroll-target="#smoothing-and-target-population-adjustment"><span class="header-section-number">1</span> Smoothing and target population adjustment</a></li>
-  <li><a href="#improvement-in-precision" id="toc-improvement-in-precision" class="nav-link" data-scroll-target="#improvement-in-precision"><span class="header-section-number">2</span> Improvement in precision</a></li>
-  <li><a href="#examining-spatial-and-temporal-effects" id="toc-examining-spatial-and-temporal-effects" class="nav-link" data-scroll-target="#examining-spatial-and-temporal-effects"><span class="header-section-number">3</span> Examining spatial and temporal effects</a></li>
+  <li><a href="#accuracy-against-the-true-values" id="toc-accuracy-against-the-true-values" class="nav-link active" data-scroll-target="#accuracy-against-the-true-values"><span class="header-section-number">1</span> Accuracy against the true values</a></li>
+  <li><a href="#mapping-the-estimates" id="toc-mapping-the-estimates" class="nav-link" data-scroll-target="#mapping-the-estimates"><span class="header-section-number">2</span> Mapping the estimates</a></li>
+  <li><a href="#ranking-areas-and-measuring-change" id="toc-ranking-areas-and-measuring-change" class="nav-link" data-scroll-target="#ranking-areas-and-measuring-change"><span class="header-section-number">3</span> Ranking areas and measuring change</a></li>
+  <li><a href="#spatial-and-temporal-effects" id="toc-spatial-and-temporal-effects" class="nav-link" data-scroll-target="#spatial-and-temporal-effects"><span class="header-section-number">4</span> Spatial and temporal effects</a></li>
+  <li><a href="#summary" id="toc-summary" class="nav-link" data-scroll-target="#summary"><span class="header-section-number">5</span> Summary</a></li>
   </ul>
 </nav>
     </div>
 <!-- main -->
 <main class="content" id="quarto-document-content">
 
-<header id="title-block-header" class="quarto-title-block default">
+<header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./direct-estimation.html">Tutorials</a></li><li class="breadcrumb-item"><a href="./diagnostics.html">Method Comparison</a></li></ol></nav>
 <div class="quarto-title">
-<h1 class="title">Cross method comparison</h1>
+<h1 class="title">SAE methods comparison</h1>
 </div>
 
 
@@ -293,11 +363,13 @@ ul.task-list li input[type="checkbox"] {
   </div>
   
 
+
 </header>
 
-<p>We can now compare the direct estimates and three model-based SAE approaches developed in the preceding sections in order to show how each approach changes the estimates, and their uncertainty. The comparison serve to illustrate the practical trade-offs that researchers should consider when selecting an approach for their own data and estimand.</p>
+
+<p>Because the outcome in this tutorial is simulated, we know the true area mean of log weekly active travel minutes for every MSOA-year, including those without respondents. This lets us go beyond comparing the methods with one another: we can check each method against the truth, using the measures that are standard in small area estimation, and ask the questions an urban analyst would ask of a set of local estimates. Can they be mapped with confidence? Do they rank neighbourhoods correctly? Do they detect real change over time?</p>
 <p>The table below summarises the main data requirements, strengths, and limitations of each method.</p>
-<table class="table">
+<table class="caption-top table">
 <colgroup>
 <col style="width: 25%">
 <col style="width: 25%">
@@ -317,7 +389,7 @@ ul.task-list li input[type="checkbox"] {
 <td>Direct estimation</td>
 <td>Uses survey responses within each MSOA-year cell to calculate a survey-weighted direct estimate.</td>
 <td>None</td>
-<td>Sparse or missing cells can produce unstable estimates or invalid sampling variances.</td>
+<td>Sparse or missing cells produce unstable estimates or invalid sampling variances.</td>
 </tr>
 <tr class="even">
 <td>Area-level SAE</td>
@@ -329,74 +401,447 @@ ul.task-list li input[type="checkbox"] {
 <td>Unit-level SAE with predictor summaries</td>
 <td>Fits a unit-level model to survey microdata, then evaluates it using MSOA-level predictor summaries.</td>
 <td>Moderate</td>
-<td>Area summaries may not adequately represent the target population. Not robust for binary indicator.</td>
+<td>Area averages of the predictors cannot capture non-linear effects (here, of age) or the joint composition of the population.</td>
 </tr>
 <tr class="even">
 <td>Unit-level SAE with poststratification</td>
 <td>Fits a unit-level model to survey microdata, predicts age-sex-car population cells, then aggregates using cell counts.</td>
 <td>High</td>
-<td>Adding more predictors produces suppressed cells (false population zeros).</td>
+<td>Requires joint population counts; adding more predictors produces sparse or suppressed cells.</td>
 </tr>
 </tbody>
 </table>
-<section id="smoothing-and-target-population-adjustment" class="level2" data-number="1">
-<h2 data-number="1" class="anchored" data-anchor-id="smoothing-and-target-population-adjustment"><span class="header-section-number">1</span> Smoothing and target population adjustment</h2>
-<p>The distribution and rank plots compare the spread of MSOA-year estimates across methods, while the maps compare the local pattern of estimated frequent cycling.</p>
+<p>All comparisons are made on the scale on which the models were fitted, the area mean of log-minutes. On this scale an error of 0.10 corresponds to an estimate about 10% too high, so errors can be read approximately as relative errors in minutes per week.</p>
+<section id="accuracy-against-the-true-values" class="level2" data-number="1">
+<h2 data-number="1" class="anchored" data-anchor-id="accuracy-against-the-true-values"><span class="header-section-number">1</span> Accuracy against the true values</h2>
+<p>We use four standard measures, each computed by comparing an estimate <span class="math inline">\hat\theta_{dt}</span> with the true value <span class="math inline">\theta_{dt}</span> for MSOA <span class="math inline">d</span> in wave <span class="math inline">t</span>:</p>
 <ul>
-<li><strong>Direct estimates</strong> for domains with non-missing estimates and positive variances vary substantially, while model-based estimates are more concentrated.</li>
-<li>The <strong>area-level model</strong> primarily improves the precision of direct estimates, although weak survey evidence limits this improvement. Estimates differ markedly between 2025, which has stronger evidence and a higher median sample size, and the 2021 and 2023 waves, which have weaker evidence.</li>
-<li>The <strong>unit-level models</strong> instead model individual-level patterns and reveal a directional increase in frequent cycling among Welsh adults over time.</li>
+<li><strong>Bias</strong>, the average error <span class="math inline">\hat\theta_{dt} - \theta_{dt}</span>: whether a method is systematically too high or too low.</li>
+<li><strong>Root mean squared error (RMSE)</strong>, <span class="math inline">\sqrt{\text{mean}\{(\hat\theta_{dt} - \theta_{dt})^2\}}</span>: the typical size of the error, combining bias and variability.</li>
+<li><strong>Coverage</strong>: the percentage of 95% intervals that contain the true value. Well-calibrated intervals should cover the truth about 95% of the time; lower coverage means the method is overconfident.</li>
+<li><strong>Mean interval width</strong>: how precise the method claims to be. Narrow intervals are only useful if their coverage is close to 95%.</li>
 </ul>
+<p>Direct estimates exist only for MSOA-years with respondents, and their intervals only where the sampling variance is positive. For a fair comparison, the table uses the MSOA-years with at least one respondent, for all four methods.</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>summarise_accuracy <span class="ot">&lt;-</span> <span class="cf">function</span>(data) {</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>  data <span class="sc">|&gt;</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="fu">summarise</span>(</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>      <span class="st">`</span><span class="at">MSOA-years</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">sum</span>(<span class="fu">is.finite</span>(estimate)),</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>      <span class="at">Bias =</span> <span class="fu">mean</span>(error, <span class="at">na.rm =</span> <span class="cn">TRUE</span>),</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>      <span class="at">RMSE =</span> <span class="fu">sqrt</span>(<span class="fu">mean</span>(error<span class="sc">^</span><span class="dv">2</span>, <span class="at">na.rm =</span> <span class="cn">TRUE</span>)),</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>      <span class="st">`</span><span class="at">Typical error (%)</span><span class="st">`</span> <span class="ot">=</span> <span class="dv">100</span> <span class="sc">*</span> (<span class="fu">exp</span>(RMSE) <span class="sc">-</span> <span class="dv">1</span>),</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>      <span class="st">`</span><span class="at">Coverage (%)</span><span class="st">`</span> <span class="ot">=</span> <span class="dv">100</span> <span class="sc">*</span> <span class="fu">mean</span>(covered, <span class="at">na.rm =</span> <span class="cn">TRUE</span>),</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>      <span class="st">`</span><span class="at">Mean CI width</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">mean</span>(ci_width, <span class="at">na.rm =</span> <span class="cn">TRUE</span>),</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>      <span class="at">.groups =</span> <span class="st">"drop"</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>evaluation <span class="sc">|&gt;</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(n <span class="sc">&gt;</span> <span class="dv">0</span>) <span class="sc">|&gt;</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(<span class="at">Method =</span> method) <span class="sc">|&gt;</span></span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise_accuracy</span>() <span class="sc">|&gt;</span></span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(</span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>    <span class="at">Method =</span> <span class="fu">unname</span>(<span class="fu">str_replace</span>(method_labels[<span class="fu">as.character</span>(Method)], <span class="st">"</span><span class="sc">\n</span><span class="st">"</span>, <span class="st">" "</span>)),</span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>    <span class="fu">across</span>(<span class="fu">c</span>(Bias, RMSE, <span class="st">`</span><span class="at">Mean CI width</span><span class="st">`</span>), <span class="sc">~</span> <span class="fu">round</span>(.x, <span class="dv">3</span>)),</span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>    <span class="fu">across</span>(<span class="fu">c</span>(<span class="st">`</span><span class="at">Typical error (%)</span><span class="st">`</span>, <span class="st">`</span><span class="at">Coverage (%)</span><span class="st">`</span>), <span class="sc">~</span> <span class="fu">round</span>(.x, <span class="dv">1</span>))</span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>  )</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div class="cell-output-display">
+<div class="kable-table">
+<table class="caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 36%">
+<col style="width: 10%">
+<col style="width: 6%">
+<col style="width: 5%">
+<col style="width: 16%">
+<col style="width: 12%">
+<col style="width: 12%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Method</th>
+<th style="text-align: right;">MSOA-years</th>
+<th style="text-align: right;">Bias</th>
+<th style="text-align: right;">RMSE</th>
+<th style="text-align: right;">Typical error (%)</th>
+<th style="text-align: right;">Coverage (%)</th>
+<th style="text-align: right;">Mean CI width</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Direct</td>
+<td style="text-align: right;">1221</td>
+<td style="text-align: right;">-0.057</td>
+<td style="text-align: right;">0.422</td>
+<td style="text-align: right;">52.5</td>
+<td style="text-align: right;">80.2</td>
+<td style="text-align: right;">1.101</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Area-level SAE</td>
+<td style="text-align: right;">1221</td>
+<td style="text-align: right;">-0.045</td>
+<td style="text-align: right;">0.154</td>
+<td style="text-align: right;">16.7</td>
+<td style="text-align: right;">88.8</td>
+<td style="text-align: right;">0.494</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Unit-level SAE with area summaries</td>
+<td style="text-align: right;">1221</td>
+<td style="text-align: right;">-0.017</td>
+<td style="text-align: right;">0.118</td>
+<td style="text-align: right;">12.5</td>
+<td style="text-align: right;">95.9</td>
+<td style="text-align: right;">0.476</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Unit-level SAE with poststratification</td>
+<td style="text-align: right;">1221</td>
+<td style="text-align: right;">-0.007</td>
+<td style="text-align: right;">0.117</td>
+<td style="text-align: right;">12.4</td>
+<td style="text-align: right;">95.5</td>
+<td style="text-align: right;">0.465</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<p>The differences between methods are largest where the survey evidence is thinnest. The figure breaks RMSE and coverage down by the number of respondents in each MSOA-year, including the MSOA-years with no respondents, for which only the model-based methods produce estimates.</p>
 <div class="cell">
 <div class="cell-output-display">
-<p><img src="diagnostics_files/figure-html/diag-estimate-density-map-1.png" class="img-fluid" style="width:100.0%"></p>
+<div>
+<figure class="figure">
+<p><img src="diagnostics_files/figure-html/diag-accuracy-by-sample-1.png" class="img-fluid figure-img" style="width:100.0%"></p>
+</figure>
 </div>
 </div>
+</div>
+<p>Three patterns stand out:</p>
+<ul>
+<li><strong>Direct estimates are very imprecise at this geography</strong>, and their intervals contain the true value less often than the nominal 95%, because sampling variances based on a handful of respondents are themselves unreliable.</li>
+<li><strong>Direct estimates are also slightly too low on average, and the area-level model largely inherits this.</strong> This reflects the design of this tutorial: respondents were assigned to MSOAs at random within their local authority, so the respondents in an MSOA do not reflect its population mix. Survey weights correct the composition of the whole sample, but not of each MSOA. The unit-level methods correct for it, because they model each respondent’s characteristics and then reweight to each MSOA’s Census population.</li>
+<li><strong>The gains from modelling are largest where the evidence is weakest</strong>, in MSOA-years with only a few respondents. Only three MSOA-years have no respondents at all, so the results for that group rest on very few cases.</li>
+</ul>
+<p>The scatterplots show every MSOA-year estimate against its true value. Points on the dashed line are exactly right; vertical spread around the line is error.</p>
 <div class="cell">
 <div class="cell-output-display">
-<p><img src="diagnostics_files/figure-html/diag-method-agreement-1.png" class="img-fluid" style="width:100.0%"></p>
+<div>
+<figure class="figure">
+<p><img src="diagnostics_files/figure-html/diag-estimate-vs-truth-1.png" class="img-fluid figure-img" style="width:100.0%"></p>
+</figure>
 </div>
 </div>
-<p>Differences between the estimates from the two unit-level models are more subtle because and lie in how the individual predictions are projected to the MSOA–year estimation domains.</p>
-<p><strong>Poststratification</strong> changes how the predicted population cells are aggregated. By examining the two MSOAs with the largest increase and decrease after adjusting to the Census population shares, we see that the Cardiff MSOA with higher proportions of groups that are more likely to be frequent cyclists (e.g., 16-49 males with no cars) sees an upward poststratified adjustment compared to the other where there are higher proportions of groups with lower probabilities (e.g., 50+ females with access to a car).</p>
-<div class="cell">
-<div class="cell-output-display">
-<p><img src="diagnostics_files/figure-html/diag-poststratification-effect-1.png" class="img-fluid" style="width:100.0%"></p>
 </div>
-</div>
+<p>Direct estimates scatter widely around the truth, and most of the spread comes from MSOA-years with few respondents. All three model-based methods pull these estimates towards the line. The two unit-level methods, which model respondents’ own characteristics and then use the population composition of each MSOA, track the truth most closely. They perform similarly here, with poststratification, which uses the full age–sex–car-access composition rather than averages, mainly reducing the small remaining bias.</p>
 </section>
-<section id="improvement-in-precision" class="level2" data-number="2">
-<h2 data-number="2" class="anchored" data-anchor-id="improvement-in-precision"><span class="header-section-number">2</span> Improvement in precision</h2>
-<p>Interval width summarises the uncertainty attached to each estimate. For direct estimates, interval width is driven by the sampling variance within each MSOA-year cell. Model-based approaches produce 95% credible intervals that reflect posterior uncertainty. Overall, we see a massive improvement in precision when employing a model-based SAE approach.</p>
+<section id="mapping-the-estimates" class="level2" data-number="2">
+<h2 data-number="2" class="anchored" data-anchor-id="mapping-the-estimates"><span class="header-section-number">2</span> Mapping the estimates</h2>
+<p>For an urban analyst, the estimates will usually end up on a map. The first figure shows the true values for the most recent wave next to each method’s estimates, all on the same colour scale. The second shows where each method goes wrong: blue where it underestimates, red where it overestimates.</p>
 <div class="cell">
 <div class="cell-output-display">
-<p><img src="diagnostics_files/figure-html/diag-ci-map-1.png" class="img-fluid" style="width:100.0%"></p>
+<div>
+<figure class="figure">
+<p><img src="diagnostics_files/figure-html/diag-estimate-maps-1.png" class="img-fluid figure-img" style="width:100.0%"></p>
+</figure>
+</div>
 </div>
 </div>
 <div class="cell">
 <div class="cell-output-display">
-<p><img src="diagnostics_files/figure-html/diag-ci-density-1.png" class="img-fluid" style="width:100.0%"></p>
+<div>
+<figure class="figure">
+<p><img src="diagnostics_files/figure-html/diag-error-maps-1.png" class="img-fluid figure-img" style="width:100.0%"></p>
+</figure>
 </div>
 </div>
-<p>Narrower intervals can reflect improved precision, but they may also result from stronger smoothing and greater reliance on model-based estimates when local survey evidence is weak, as seen in the area-level model. In comparison, the marginally wider intervals from the unit-level models reflect their more fine-grained specification since here we are fitting the model over thousands of survey respondents.</p>
+</div>
+<p>The direct estimates produce a speckled map in which neighbouring MSOAs can differ by more than 50% purely through sampling noise, so local hot spots and cold spots cannot be taken at face value. The model-based maps reproduce the broad urban–rural pattern of the truth. Their remaining errors are spatially smoother, and they tend to shrink extreme areas towards their neighbours and the national level.</p>
 </section>
-<section id="examining-spatial-and-temporal-effects" class="level2" data-number="3">
-<h2 data-number="3" class="anchored" data-anchor-id="examining-spatial-and-temporal-effects"><span class="header-section-number">3</span> Examining spatial and temporal effects</h2>
-<p>Spatial and temporal random effects capture residual variation not explained by the fixed predictors. Their relative contribution can differ across SAE approaches because the models use the survey data in different ways.</p>
-<p>We compare the posterior variance of the total BYM2 area effect and the RW1 temporal effect, expressed as inverse precision, <span class="math inline">1/\tau</span>. For RW1, it is the variance of the temporal effect across the three survey periods. For BYM2, this is the total residual area-effect variance, including structured (i.e., spatial variation explained by the neighbourhood structure) and unstructured components. Overall, the unit-level model has a larger spatial-effect variance (i.e., stronger spatial smoothing), although both models are provided with the same neighbourhood-based spatial weight matrix. Instead, the area-level model exhibits stronger temporal smoothing due to highly uneven estimates across years.</p>
+<section id="ranking-areas-and-measuring-change" class="level2" data-number="3">
+<h2 data-number="3" class="anchored" data-anchor-id="ranking-areas-and-measuring-change"><span class="header-section-number">3</span> Ranking areas and measuring change</h2>
+<p>Local estimates are often used to rank neighbourhoods, for example to target the 20% of MSOAs with the lowest active travel for investment. Within each wave, we therefore compare each method’s ranking of MSOAs with the true ranking, using three measures averaged over the three waves:</p>
+<ul>
+<li><strong>Rank correlation</strong> (Spearman) between estimates and true values.</li>
+<li><strong>Same quintile</strong>: the percentage of MSOAs placed in their true quintile.</li>
+<li><strong>Bottom 20% found</strong>: the percentage of the truly lowest-quintile MSOAs that the method also places in its lowest quintile.</li>
+</ul>
+<p>Rankings for direct estimates are based on the MSOA-years that have an estimate.</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>evaluation <span class="sc">|&gt;</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(<span class="fu">is.finite</span>(estimate)) <span class="sc">|&gt;</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(method, time_id) <span class="sc">|&gt;</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">true_quintile =</span> <span class="fu">ntile</span>(true_mean_log, <span class="dv">5</span>),</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">estimated_quintile =</span> <span class="fu">ntile</span>(estimate, <span class="dv">5</span>)</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    <span class="at">rank_correlation =</span> <span class="fu">cor</span>(estimate, true_mean_log, <span class="at">method =</span> <span class="st">"spearman"</span>),</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    <span class="at">same_quintile =</span> <span class="dv">100</span> <span class="sc">*</span> <span class="fu">mean</span>(true_quintile <span class="sc">==</span> estimated_quintile),</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>    <span class="at">bottom_found =</span> <span class="dv">100</span> <span class="sc">*</span> <span class="fu">mean</span>(estimated_quintile[true_quintile <span class="sc">==</span> <span class="dv">1</span>] <span class="sc">==</span> <span class="dv">1</span>),</span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    <span class="at">.groups =</span> <span class="st">"drop_last"</span></span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>    <span class="st">`</span><span class="at">Rank correlation</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">round</span>(<span class="fu">mean</span>(rank_correlation), <span class="dv">2</span>),</span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>    <span class="st">`</span><span class="at">Same quintile (%)</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">round</span>(<span class="fu">mean</span>(same_quintile), <span class="dv">1</span>),</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>    <span class="st">`</span><span class="at">Bottom 20% found (%)</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">round</span>(<span class="fu">mean</span>(bottom_found), <span class="dv">1</span>),</span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>    <span class="at">.groups =</span> <span class="st">"drop"</span></span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">Method =</span> <span class="fu">unname</span>(<span class="fu">str_replace</span>(method_labels[<span class="fu">as.character</span>(method)], <span class="st">"</span><span class="sc">\n</span><span class="st">"</span>, <span class="st">" "</span>))) <span class="sc">|&gt;</span></span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(Method, <span class="fu">everything</span>(), <span class="sc">-</span>method)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div class="cell-output-display">
+<div class="kable-table">
+<table class="caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 41%">
+<col style="width: 17%">
+<col style="width: 18%">
+<col style="width: 22%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Method</th>
+<th style="text-align: right;">Rank correlation</th>
+<th style="text-align: right;">Same quintile (%)</th>
+<th style="text-align: right;">Bottom 20% found (%)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Direct</td>
+<td style="text-align: right;">0.49</td>
+<td style="text-align: right;">33.1</td>
+<td style="text-align: right;">47.3</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Area-level SAE</td>
+<td style="text-align: right;">0.82</td>
+<td style="text-align: right;">53.2</td>
+<td style="text-align: right;">75.6</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Unit-level SAE with area summaries</td>
+<td style="text-align: right;">0.88</td>
+<td style="text-align: right;">58.8</td>
+<td style="text-align: right;">74.4</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Unit-level SAE with poststratification</td>
+<td style="text-align: right;">0.88</td>
+<td style="text-align: right;">56.9</td>
+<td style="text-align: right;">76.8</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<p>Analysts also ask where active travel is rising or falling. In this simulation, the true change between waves is the same in every MSOA: about 10% between 2020–2021 and 2024–2025 (0.10 on the log scale), with no local variation. A method that reports large local differences in change is therefore reporting noise. The table compares the average estimated change with the true change, and shows how much the estimated change varies across MSOAs (true value: zero).</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb3"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>first_wave <span class="ot">&lt;-</span> <span class="fu">min</span>(period_order)</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>last_wave <span class="ot">&lt;-</span> <span class="fu">max</span>(period_order)</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>true_change <span class="ot">&lt;-</span> truth <span class="sc">|&gt;</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(time_id <span class="sc">%in%</span> <span class="fu">c</span>(first_wave, last_wave)) <span class="sc">|&gt;</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(area_id, time_id, true_mean_log) <span class="sc">|&gt;</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">pivot_wider</span>(<span class="at">names_from =</span> time_id, <span class="at">values_from =</span> true_mean_log, <span class="at">names_prefix =</span> <span class="st">"t"</span>) <span class="sc">|&gt;</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="at">change =</span> <span class="fu">mean</span>(.data[[<span class="fu">paste0</span>(<span class="st">"t"</span>, last_wave)]] <span class="sc">-</span> .data[[<span class="fu">paste0</span>(<span class="st">"t"</span>, first_wave)]])) <span class="sc">|&gt;</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">pull</span>(change)</span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>evaluation <span class="sc">|&gt;</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(time_id <span class="sc">%in%</span> <span class="fu">c</span>(first_wave, last_wave)) <span class="sc">|&gt;</span></span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(method, area_id, time_id, estimate) <span class="sc">|&gt;</span></span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>  <span class="fu">pivot_wider</span>(<span class="at">names_from =</span> time_id, <span class="at">values_from =</span> estimate, <span class="at">names_prefix =</span> <span class="st">"t"</span>) <span class="sc">|&gt;</span></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">change =</span> .data[[<span class="fu">paste0</span>(<span class="st">"t"</span>, last_wave)]] <span class="sc">-</span> .data[[<span class="fu">paste0</span>(<span class="st">"t"</span>, first_wave)]]) <span class="sc">|&gt;</span></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(method) <span class="sc">|&gt;</span></span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(</span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>    <span class="st">`</span><span class="at">MSOAs</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">sum</span>(<span class="fu">is.finite</span>(change)),</span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>    <span class="st">`</span><span class="at">Mean change</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">round</span>(<span class="fu">mean</span>(change, <span class="at">na.rm =</span> <span class="cn">TRUE</span>), <span class="dv">3</span>),</span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>    <span class="st">`</span><span class="at">True change</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">round</span>(true_change, <span class="dv">3</span>),</span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>    <span class="st">`</span><span class="at">SD of change across MSOAs</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">round</span>(<span class="fu">sd</span>(change, <span class="at">na.rm =</span> <span class="cn">TRUE</span>), <span class="dv">3</span>),</span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>    <span class="at">.groups =</span> <span class="st">"drop"</span></span>
+<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">Method =</span> <span class="fu">unname</span>(<span class="fu">str_replace</span>(method_labels[<span class="fu">as.character</span>(method)], <span class="st">"</span><span class="sc">\n</span><span class="st">"</span>, <span class="st">" "</span>))) <span class="sc">|&gt;</span></span>
+<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(Method, <span class="fu">everything</span>(), <span class="sc">-</span>method)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div class="cell-output-display">
+<div class="kable-table">
+<table class="caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 41%">
+<col style="width: 6%">
+<col style="width: 12%">
+<col style="width: 12%">
+<col style="width: 27%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Method</th>
+<th style="text-align: right;">MSOAs</th>
+<th style="text-align: right;">Mean change</th>
+<th style="text-align: right;">True change</th>
+<th style="text-align: right;">SD of change across MSOAs</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Direct</td>
+<td style="text-align: right;">408</td>
+<td style="text-align: right;">0.098</td>
+<td style="text-align: right;">0.1</td>
+<td style="text-align: right;">0.536</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Area-level SAE</td>
+<td style="text-align: right;">408</td>
+<td style="text-align: right;">0.083</td>
+<td style="text-align: right;">0.1</td>
+<td style="text-align: right;">0.000</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Unit-level SAE with area summaries</td>
+<td style="text-align: right;">408</td>
+<td style="text-align: right;">0.078</td>
+<td style="text-align: right;">0.1</td>
+<td style="text-align: right;">0.000</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Unit-level SAE with poststratification</td>
+<td style="text-align: right;">408</td>
+<td style="text-align: right;">0.074</td>
+<td style="text-align: right;">0.1</td>
+<td style="text-align: right;">0.000</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<p>The direct estimates suggest large local increases and decreases that do not exist. The area-level model reduces this spurious variation but does not remove it, because each estimate keeps part of the corresponding wave’s direct estimate. The two unit-level models report the same change in every MSOA, because their temporal effect is shared by all areas and the population counts are fixed at their 2021 values. This is the right answer here, but by construction: these models cannot detect genuinely local change. Doing so would require a space–time interaction term, at the cost of a more complex model and a greater demand on sparse data.</p>
+</section>
+<section id="spatial-and-temporal-effects" class="level2" data-number="4">
+<h2 data-number="4" class="anchored" data-anchor-id="spatial-and-temporal-effects"><span class="header-section-number">4</span> Spatial and temporal effects</h2>
+<p>The three model-based methods all include an RW1 temporal effect and a BYM2 area effect. Because we know how the data were generated, we can check whether these effects recover the true ones. In the simulation, log-minutes depend on a common effect for each wave, rising by 0.05 per wave, and on a time-invariant area effect that combines population density with a spatially structured random field.</p>
+<p>Posterior summaries in this section are computed from the 300 posterior draws exported by each workbook, and are therefore approximate.</p>
+<p><strong>Temporal effects.</strong> Each model’s RW1 effect is centred to sum to zero across the three waves, so we compare it with the true wave effects centred in the same way.</p>
 <div class="cell">
 <div class="cell-output-display">
-<p><img src="diagnostics_files/figure-html/diag-spatiotemporal-effects-1.png" class="img-fluid" style="width:100.0%"></p>
+<div>
+<figure class="figure">
+<p><img src="diagnostics_files/figure-html/diag-time-effects-1.png" class="img-fluid figure-img" style="width:100.0%"></p>
+</figure>
 </div>
 </div>
-<p>To examine the area effects in more detail, we distinguish between the structured and unstructured components of the BYM2 model suing the mixing parameter, <span class="math inline">\phi</span>, i.e., the proportion of residual area-effect variance assigned to the spatially structured component. The closer to zero the greater the unstructured, area-specific effects not explainable by neighbouring areas.</p>
-<p>The area-level model has a lower median <span class="math inline">\phi</span> than the unit-level model. This indicates that residual area variation is more strongly unstructured in the area-level model, whereas the unit-level model identifies a stronger adjacency-based spatial pattern. This difference is consistent with sparse and unstable direct estimates providing limited information for identifying a coherent spatial pattern.</p>
+</div>
+<p>All three models recover the direction and approximate size of the common trend. The intervals are wide relative to the effects, which is expected with only three survey periods.</p>
+<p><strong>Area effects.</strong> For each MSOA, we compare the posterior mean of the estimated area effect with its true value. The unit-level models include only individual characteristics as predictors, so their area effect estimates the true place effect directly. The area-level model is different by design: its selected specification includes population density as an area-level predictor, so its area effect is what remains <em>after</em> density. It also absorbs any error in the direct estimates that their sampling variances do not account for. It is therefore not expected to match the true area effect closely.</p>
 <div class="cell">
 <div class="cell-output-display">
-<p><img src="diagnostics_files/figure-html/diag-area-effect-map-1.png" class="img-fluid" style="width:100.0%"></p>
+<div>
+<figure class="figure">
+<p><img src="diagnostics_files/figure-html/diag-area-effects-1.png" class="img-fluid figure-img" style="width:100.0%"></p>
+</figure>
 </div>
 </div>
-<p>Overall, these results suggest that the area-level model gains little from including a spatial neighbourhood matrix, compared with the unit-level model. In practice, this means that although the research question may suggest spatial dependence and motivate spatial smoothing in SAE, this structure does not always add useful information. In such cases, an independent, unstructured area random effect may be sufficient.</p>
+</div>
+<p>The table summarises the variance components on the same scale. <em>Area SD</em> is the posterior median of the BYM2 standard deviation, <span class="math inline">1/\sqrt{\tau}</span>, compared with the standard deviation of the true area effects across MSOAs. The BYM2 mixing parameter <span class="math inline">\phi</span> is the share of the area-effect variance that is spatially structured, that is, shared with neighbouring MSOAs.</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb4"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>hyper_summary <span class="ot">&lt;-</span> <span class="cf">function</span>(draws, pattern, <span class="at">transform =</span> identity) {</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>  row <span class="ot">&lt;-</span> <span class="fu">grep</span>(pattern, <span class="fu">rownames</span>(draws), <span class="at">value =</span> <span class="cn">TRUE</span>)</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (<span class="fu">length</span>(row) <span class="sc">!=</span> <span class="dv">1</span>) <span class="fu">return</span>(<span class="cn">NA_character_</span>)</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  values <span class="ot">&lt;-</span> <span class="fu">transform</span>(<span class="fu">as.numeric</span>(draws[row, ]))</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">sprintf</span>(</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">"%.2f [%.2f, %.2f]"</span>,</span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="fu">median</span>(values),</span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    <span class="fu">quantile</span>(values, <span class="fl">0.025</span>),</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    <span class="fu">quantile</span>(values, <span class="fl">0.975</span>)</span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>precision_to_sd <span class="ot">&lt;-</span> \(precision) <span class="dv">1</span> <span class="sc">/</span> <span class="fu">sqrt</span>(precision)</span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a><span class="fu">imap_dfr</span>(draw_bundles, \(bundle, method_name) {</span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">tibble</span>(</span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>    <span class="at">Method =</span> <span class="fu">unname</span>(<span class="fu">str_replace</span>(method_labels[[method_name]], <span class="st">"</span><span class="sc">\n</span><span class="st">"</span>, <span class="st">" "</span>)),</span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>    <span class="st">`</span><span class="at">Area SD</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">hyper_summary</span>(</span>
+<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a>      bundle<span class="sc">$</span>hyperparameters, <span class="st">"^Precision for area_inla_id$"</span>, precision_to_sd</span>
+<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a>    ),</span>
+<span id="cb4-20"><a href="#cb4-20" aria-hidden="true" tabindex="-1"></a>    <span class="st">`</span><span class="at">True area SD</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">sprintf</span>(<span class="st">"%.2f"</span>, <span class="fu">sd</span>(true_area<span class="sc">$</span>true_area_effect)),</span>
+<span id="cb4-21"><a href="#cb4-21" aria-hidden="true" tabindex="-1"></a>    <span class="st">`</span><span class="at">Temporal SD</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">hyper_summary</span>(</span>
+<span id="cb4-22"><a href="#cb4-22" aria-hidden="true" tabindex="-1"></a>      bundle<span class="sc">$</span>hyperparameters, <span class="st">"^Precision for time_inla_id$"</span>, precision_to_sd</span>
+<span id="cb4-23"><a href="#cb4-23" aria-hidden="true" tabindex="-1"></a>    ),</span>
+<span id="cb4-24"><a href="#cb4-24" aria-hidden="true" tabindex="-1"></a>    <span class="at">phi =</span> <span class="fu">hyper_summary</span>(bundle<span class="sc">$</span>hyperparameters, <span class="st">"^Phi for area_inla_id$"</span>)</span>
+<span id="cb4-25"><a href="#cb4-25" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb4-26"><a href="#cb4-26" aria-hidden="true" tabindex="-1"></a>})</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div class="cell-output-display">
+<div class="kable-table">
+<table class="caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 36%">
+<col style="width: 16%">
+<col style="width: 12%">
+<col style="width: 16%">
+<col style="width: 16%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Method</th>
+<th style="text-align: left;">Area SD</th>
+<th style="text-align: left;">True area SD</th>
+<th style="text-align: left;">Temporal SD</th>
+<th style="text-align: left;">phi</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Area-level SAE</td>
+<td style="text-align: left;">0.24 [0.22, 0.27]</td>
+<td style="text-align: left;">0.22</td>
+<td style="text-align: left;">0.04 [0.01, 0.15]</td>
+<td style="text-align: left;">0.50 [0.31, 0.69]</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Unit-level SAE with area summaries</td>
+<td style="text-align: left;">0.22 [0.18, 0.24]</td>
+<td style="text-align: left;">0.22</td>
+<td style="text-align: left;">0.07 [0.07, 0.08]</td>
+<td style="text-align: left;">0.55 [0.37, 0.84]</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Unit-level SAE with poststratification</td>
+<td style="text-align: left;">0.22 [0.19, 0.24]</td>
+<td style="text-align: left;">0.22</td>
+<td style="text-align: left;">0.05 [0.04, 0.12]</td>
+<td style="text-align: left;">0.63 [0.46, 0.77]</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<p>Three points stand out:</p>
+<ul>
+<li><strong>The unit-level models recover the true place effects well.</strong> Their estimated area effects correlate strongly with the true ones and their area SD is close to the true value. Because they adjust for who lives in each MSOA, what remains is a genuine place effect, and BYM2 can borrow strength from neighbours to estimate it, even where few people were surveyed.</li>
+<li><strong>The area-level model’s area effect measures something else.</strong> Population density already explains part of the true place effect, while the area effect also absorbs errors in the direct estimates beyond their stated sampling variances, including the composition mismatch described above. Its relationship with the true area effects is therefore weaker, and its SD need not match the true value. This is not a failure of the model, but it shows that random effects must be interpreted in the light of the predictors and the data that enter the model.</li>
+<li><strong>Most of the area variation is spatially structured.</strong> A high <span class="math inline">\phi</span> means that the remaining place effect is shared with neighbouring MSOAs, which is the situation in which a spatial model such as BYM2 improves on independent area effects. The simulation was built this way, so the models are recovering a real feature of the data. With real survey data, <span class="math inline">\phi</span> should be checked rather than assumed: if it is close to zero, independent area effects may be enough.</li>
+</ul>
+</section>
+<section id="summary" class="level2" data-number="5">
+<h2 data-number="5" class="anchored" data-anchor-id="summary"><span class="header-section-number">5</span> Summary</h2>
+<p>The comparison with the true values gives a consistent picture. Direct estimates are far too variable at this geography for mapping, ranking or measuring local change, and they do not reflect each MSOA’s population mix. All three model-based methods reduce the error substantially, above all in sparsely sampled MSOAs, and produce estimates for MSOAs with no respondents. The area-level model is the least demanding, but it inherits the weaknesses of the direct estimates it smooths. The unit-level methods do best, because they model the characteristics of individuals and then reweight them to each MSOA’s population; poststratification, which uses the full joint composition rather than averages, removes most of the remaining bias. The methods that achieve this also need the most auxiliary data, which is the main practical trade-off when choosing between them.</p>
 
 
 </section>
@@ -437,18 +882,7 @@ window.document.addEventListener("DOMContentLoaded", function (event) {
     }
     return false;
   }
-  const clipboard = new window.ClipboardJS('.code-copy-button', {
-    text: function(trigger) {
-      const codeEl = trigger.previousElementSibling.cloneNode(true);
-      for (const childEl of codeEl.children) {
-        if (isCodeAnnotation(childEl)) {
-          childEl.remove();
-        }
-      }
-      return codeEl.innerText;
-    }
-  });
-  clipboard.on('success', function(e) {
+  const onCopySuccess = function(e) {
     // button target
     const button = e.trigger;
     // don't keep focus
@@ -480,11 +914,55 @@ window.document.addEventListener("DOMContentLoaded", function (event) {
     }, 1000);
     // clear code selection
     e.clearSelection();
+  }
+  const getTextToCopy = function(trigger) {
+      const codeEl = trigger.previousElementSibling.cloneNode(true);
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+  }
+  const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+    text: getTextToCopy
   });
-  function tippyHover(el, contentFn) {
+  clipboard.on('success', onCopySuccess);
+  if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+    // For code content inside modals, clipBoardJS needs to be initialized with a container option
+    // TODO: Check when it could be a function (https://github.com/zenorocha/clipboard.js/issues/860)
+    const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+      text: getTextToCopy,
+      container: window.document.getElementById('quarto-embedded-source-code-modal')
+    });
+    clipboardModal.on('success', onCopySuccess);
+  }
+    var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+    var mailtoRegex = new RegExp(/^mailto:/);
+      var filterRegex = new RegExp('/' + window.location.host + '/');
+    var isInternal = (href) => {
+        return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+    }
+    // Inspect non-navigation links and adorn them if external
+ 	var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+    for (var i=0; i<links.length; i++) {
+      const link = links[i];
+      if (!isInternal(link.href)) {
+        // undo the damage that might have been done by quarto-nav.js in the case of
+        // links that we want to consider external
+        if (link.dataset.originalHref !== undefined) {
+          link.href = link.dataset.originalHref;
+        }
+          // target, if specified
+          link.setAttribute("target", "_blank");
+          if (link.getAttribute("rel") === null) {
+            link.setAttribute("rel", "noopener");
+          }
+      }
+    }
+  function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
     const config = {
       allowHTML: true,
-      content: contentFn,
       maxWidth: 500,
       delay: 100,
       arrow: false,
@@ -494,8 +972,17 @@ window.document.addEventListener("DOMContentLoaded", function (event) {
       interactive: true,
       interactiveBorder: 10,
       theme: 'quarto',
-      placement: 'bottom-start'
+      placement: 'bottom-start',
     };
+    if (contentFn) {
+      config.content = contentFn;
+    }
+    if (onTriggerFn) {
+      config.onTrigger = onTriggerFn;
+    }
+    if (onUntriggerFn) {
+      config.onUntrigger = onUntriggerFn;
+    }
     window.tippy(el, config); 
   }
   const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
@@ -507,7 +994,130 @@ window.document.addEventListener("DOMContentLoaded", function (event) {
       try { href = new URL(href).hash; } catch {}
       const id = href.replace(/^#\/?/, "");
       const note = window.document.getElementById(id);
-      return note.innerHTML;
+      if (note) {
+        return note.innerHTML;
+      } else {
+        return "";
+      }
+    });
+  }
+  const xrefs = window.document.querySelectorAll('a.quarto-xref');
+  const processXRef = (id, note) => {
+    // Strip column container classes
+    const stripColumnClz = (el) => {
+      el.classList.remove("page-full", "page-columns");
+      if (el.children) {
+        for (const child of el.children) {
+          stripColumnClz(child);
+        }
+      }
+    }
+    stripColumnClz(note)
+    if (id === null || id.startsWith('sec-')) {
+      // Special case sections, only their first couple elements
+      const container = document.createElement("div");
+      if (note.children && note.children.length > 2) {
+        container.appendChild(note.children[0].cloneNode(true));
+        for (let i = 1; i < note.children.length; i++) {
+          const child = note.children[i];
+          if (child.tagName === "P" && child.innerText === "") {
+            continue;
+          } else {
+            container.appendChild(child.cloneNode(true));
+            break;
+          }
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(container);
+        }
+        return container.innerHTML
+      } else {
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        return note.innerHTML;
+      }
+    } else {
+      // Remove any anchor links if they are present
+      const anchorLink = note.querySelector('a.anchorjs-link');
+      if (anchorLink) {
+        anchorLink.remove();
+      }
+      if (window.Quarto?.typesetMath) {
+        window.Quarto.typesetMath(note);
+      }
+      // TODO in 1.5, we should make sure this works without a callout special case
+      if (note.classList.contains("callout")) {
+        return note.outerHTML;
+      } else {
+        return note.innerHTML;
+      }
+    }
+  }
+  for (var i=0; i<xrefs.length; i++) {
+    const xref = xrefs[i];
+    tippyHover(xref, undefined, function(instance) {
+      instance.disable();
+      let url = xref.getAttribute('href');
+      let hash = undefined; 
+      if (url.startsWith('#')) {
+        hash = url;
+      } else {
+        try { hash = new URL(url).hash; } catch {}
+      }
+      if (hash) {
+        const id = hash.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note !== null) {
+          try {
+            const html = processXRef(id, note.cloneNode(true));
+            instance.setContent(html);
+          } finally {
+            instance.enable();
+            instance.show();
+          }
+        } else {
+          // See if we can fetch this
+          fetch(url.split('#')[0])
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.getElementById(id);
+            if (note !== null) {
+              const html = processXRef(id, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      } else {
+        // See if we can fetch a full url (with no hash to target)
+        // This is a special case and we should probably do some content thinning / targeting
+        fetch(url)
+        .then(res => res.text())
+        .then(html => {
+          const parser = new DOMParser();
+          const htmlDoc = parser.parseFromString(html, "text/html");
+          const note = htmlDoc.querySelector('main.content');
+          if (note !== null) {
+            // This should only happen for chapter cross references
+            // (since there is no id in the URL)
+            // remove the first header
+            if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+              note.children[0].remove();
+            }
+            const html = processXRef(null, note);
+            instance.setContent(html);
+          } 
+        }).finally(() => {
+          instance.enable();
+          instance.show();
+        });
+      }
+    }, function(instance) {
     });
   }
       let selectedAnnoteEl;
@@ -551,6 +1161,7 @@ window.document.addEventListener("DOMContentLoaded", function (event) {
             }
             div.style.top = top - 2 + "px";
             div.style.height = height + 4 + "px";
+            div.style.left = 0;
             let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
             if (gutterDiv === null) {
               gutterDiv = window.document.createElement("div");
@@ -576,6 +1187,32 @@ window.document.addEventListener("DOMContentLoaded", function (event) {
         });
         selectedAnnoteEl = undefined;
       };
+        // Handle positioning of the toggle
+    window.addEventListener(
+      "resize",
+      throttle(() => {
+        elRect = undefined;
+        if (selectedAnnoteEl) {
+          selectCodeLines(selectedAnnoteEl);
+        }
+      }, 10)
+    );
+    function throttle(fn, ms) {
+    let throttle = false;
+    let timer;
+      return (...args) => {
+        if(!throttle) { // first call gets through
+            fn.apply(this, args);
+            throttle = true;
+        } else { // all the others get throttled
+            if(timer) clearTimeout(timer); // cancel #2
+            timer = setTimeout(() => {
+              fn.apply(this, args);
+              timer = throttle = false;
+            }, ms);
+        }
+      };
+    }
       // Attach click handler to the DT
       const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
       for (const annoteDlNode of annoteDls) {
@@ -633,25 +1270,11 @@ window.document.addEventListener("DOMContentLoaded", function (event) {
       });
     }
   }
-    var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
-      var filterRegex = new RegExp('/' + window.location.host + '/');
-    var isInternal = (href) => {
-        return filterRegex.test(href) || localhostRegex.test(href);
-    }
-    // Inspect non-navigation links and adorn them if external
- 	var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item)');
-    for (var i=0; i<links.length; i++) {
-      const link = links[i];
-      if (!isInternal(link.href)) {
-          // target, if specified
-          link.setAttribute("target", "_blank");
-      }
-    }
 });
 </script>
 <nav class="page-navigation">
   <div class="nav-page nav-page-previous">
-      <a href="./unit-sae-mrp.html" class="pagination-link">
+      <a href="./unit-sae-mrp.html" class="pagination-link" aria-label="4. Unit-level SAE with Poststratification (MRP)">
         <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">4. Unit-level SAE with Poststratification (MRP)</span>
       </a>          
   </div>
@@ -659,6 +1282,7 @@ window.document.addEventListener("DOMContentLoaded", function (event) {
   </div>
 </nav>
 </div> <!-- /content -->
+
 
 
 
