@@ -45,6 +45,8 @@ This tutorial assumes that all required forms of auxiliary data are available so
 
 To represent spatial structure in the model, we may want to provide the model with an adjacency matrix identifying neighbouring MSOAs. Neighbours are defined using Queen contiguity: two MSOAs are adjacent if their boundaries share an edge or a point. This structure allows the model to identify potential spatial autocorrelation and borrow information across neighbouring areas, supporting predictions for areas with limited or missing survey observations.
 
+The Isle of Anglesey is not contiguous with the mainland, so under Queen contiguity its nine MSOAs form a separate group with no neighbours on the mainland. We keep the graph as it is: `R-INLA`'s scaled BYM2 model handles disconnected graphs by treating each connected group separately. An alternative is to add links across the Menai Strait, as we do when simulating the outcome (see [Survey data](dataprep-survey.qmd)).
+
 ```{r}
 #| label: data-inla-graph
 
@@ -68,7 +70,7 @@ nb2INLA(
 
 ## Modelling input: Area-level Predictors
 
-Area-level SAE models need area-level predictors that plausibly explain between-area differences in the target outcome. These variables below are chosen because frequent cycling is likely to vary with population composition, density, and car access. The area-predictor input *has one row per MSOA*:
+Area-level SAE models need area-level predictors that plausibly explain between-area differences in the target outcome. These variables below are chosen because active travel is likely to vary with population composition, density, and car access. The area-predictor input *has one row per MSOA*:
 
 | Column | Meaning |
 |---|---|
@@ -90,11 +92,11 @@ read_csv(
 
 ## Modelling input: Unit-Level Predictors
 
-Unit-level SAE models need predictors that can be used to model the outcome at the individual level. To model individual `freq_cyclist`, we extract or transform these unit-level predictors from the survey microdata *for each individual respondent row*:
+Unit-level SAE models need predictors that can be used to model the outcome at the individual level. To model each respondent's log weekly minutes of active travel, we extract or transform these unit-level predictors from the survey microdata *for each individual respondent row*:
 
 | Column | Meaning |
 |---|---|
-| `age` | Respondent age |
+| `age` | Respondent age (grouped into `age_band` for poststratification) |
 | `sex` | Respondent sex (`1` for Male, `2` for Female) |
 | `caraccess` | Binary car access predictor (`1` for car/van available, `0` for none available) |
 
@@ -102,10 +104,10 @@ Unit-level SAE models need predictors that can be used to model the outcome at t
 #| label: data-unit-predictors
 
 read_csv(
-  file.path(base_path, "clean", "surveyind_freqcyc.csv"),
+  file.path(base_path, "clean", "data_active_travel.csv"),
   show_col_types = FALSE
 ) |>
-  select(unit_id, time_id, area_id, sex, age, caraccess) |>
+  select(unit_id, time_id, area_id, sex, age, age_band, caraccess) |>
   head()
 ```
 
@@ -131,16 +133,16 @@ The same auxiliary variables can serve as area-level predictors or as area summa
 
 ### Poststratification Table 
 
-Another approach is using population cell counts, provided in a poststratification table, to aggregate fitted model predictions for each area-time cell. This weights predictions according to the target population distribution of the unit-level predictors instead of relying on area summaries. Predictors included in the poststratification table must be represented as categorical variables.
+Another approach is using population cell counts, provided in a poststratification table, to aggregate fitted model predictions for each area-time cell. This weights predictions according to the target population distribution of the unit-level predictors instead of relying on area summaries. Predictors included in the poststratification table must be represented as categorical variables, coded identically in the survey data and in the table.
 
-For our exercise, we use a poststratification table based on adult population account by `age_band`, `sex`, and `caraccess`, sourced from [ONS UK Census 2021](https://www.ons.gov.uk/census). The poststratification table should have *one row per area-time-age-sex-caraccess combination*:
+For our exercise, we use a poststratification table based on adult population counts by `age_band`, `sex`, and `caraccess`, sourced from [ONS UK Census 2021](https://www.ons.gov.uk/census). The poststratification table should have *one row per area-time-age-sex-caraccess combination*:
 
 | Column | Meaning |
 |---|---|
 | `area_id` | MSOA estimation area |
-| `time_id` | Survey year |
-| `age_band` | Census age band |
-| `sex` | Male / Female |
+| `time_id` | Survey year (the 2021 Census counts are repeated for each wave) |
+| `age_band` | Census age band: `16_24`, `25_34`, `35_49`, `50_64`, `65_plus` |
+| `sex` | `1` Male, `2` Female |
 | `caraccess` | Binary car-access indicator |
 | `pop_count` | Adult population count |
 
@@ -153,3 +155,8 @@ read_csv(
 ) |>
   head()
 ```
+
+::: {.callout-note}
+Check that survey and Census categories match exactly. In this survey, ages are recorded with decimals (for example, 24.4), so respondents must be grouped as the Census does: age 24.4 belongs in `16_24`, so bands are closed on the left, $[16, 25)$, $[25, 35)$, and so on. Grouping with the wrong boundary silently moves respondents into the next band.
+:::
+

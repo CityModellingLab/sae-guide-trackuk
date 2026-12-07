@@ -57,7 +57,7 @@ Prepare one row for each respondent and survey period.
 | `unit_id` | Respondent identifier |
 | `area_id` | Area associated with the respondent |
 | `time_id` | Survey period |
-| `outcome` | Outcome used in estimation, either binary or continuous |
+| `outcome` | Outcome used in estimation, either binary or continuous; skewed continuous outcomes are usually modelled on the log scale |
 | `weight` | Survey design weight |
 | `strata` | Survey stratum, if available |
 | `unitpred_*` | Unit-level predictors, required for unit-level SAE |
@@ -74,7 +74,7 @@ Prepare one row per area, or per area-time cell when predictors vary over time. 
 
 ### Poststratification table
 
-Use poststratification when population counts are available for combinations of the unit-level predictors, usually from national censuses as source. The table must contain the same categorical predictors used in the unit-level model.
+Use poststratification when population counts are available for combinations of the unit-level predictors, usually from national censuses as source. The table must contain the same categorical predictors used in the unit-level model, with identical categories and codes.
 
 | Column | Description |
 |---|---|
@@ -82,6 +82,16 @@ Use poststratification when population counts are available for combinations of 
 | `time_id` | Time period |
 | `unitpred_*` | Categorical predictors used in the model |
 | `pop_count` | Population count for each cell (e.g., area x time x female x age 16-24) |
+
+## Check the inputs before modelling
+
+A few checks prevent the most common problems:
+
+- **Scale of the outcome.** For skewed continuous outcomes, such as times or amounts, model the log of the outcome. The area mean of the logs, back-transformed, is a geometric mean, which is a natural summary for skewed data. Keep the log-scale estimates for comparisons between methods.
+- **Sampling variances from small samples.** Area-level models treat sampling variances as known. Cells with one respondent have a variance of zero, and cells with a few respondents can have variances close to zero by chance. Replace them, for example by smoothing: divide a pooled constant (variance multiplied by sample size in well-sampled cells) by each cell's sample size.
+- **Matching categories.** Predictors in the survey must be coded exactly as in the poststratification table. Check group boundaries in particular: if ages are recorded with decimals, a respondent aged 24.4 belongs to the 16--24 band.
+- **The spatial graph.** The node order of the `.adj` file must match `area_inla_id`. Check for islands or disconnected groups of areas, and decide whether to link them or keep them separate.
+- **Priors for random effects.** With few time periods or sparse data, variance parameters are weakly identified. Weakly informative priors, such as penalised-complexity priors, stabilise the fit.
 
 ## Recommended output schema
 
@@ -91,8 +101,9 @@ Use a common output schema so estimates can be mapped, compared across model spe
 |---|---|
 | `area_id` |  Estimation area |
 | `time_id` | Estimation period |
-| `estimate` |  Small-area estimate |
+| `estimate` |  Small-area estimate, on the scale used for modelling (e.g. log scale) |
 | `variance` |  Sampling variance (direct estimates) or posterior variance (modelled estimates) |
-| `lower`, `upper` | *(Recommended)* Interval bounds, approximated from `variance`. Other derived uncertainty measures include CI widths and coefficients of variation (CV) |
+| `lower`, `upper` | *(Recommended)* Interval bounds: from `variance` for direct estimates, or posterior quantiles for modelled estimates. Other derived uncertainty measures include CI widths and coefficients of variation (CV) |
+| reporting columns | *(Recommended)* Estimates and interval bounds back-transformed to the original scale (e.g. minutes per week) |
 | `n` | *(Recommended)* Number of usable survey observations |
 | `remarks` | *(Recommended)* Estimation method, model specification, or other notes |

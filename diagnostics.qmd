@@ -1,5 +1,5 @@
 ---
-title: "Cross method comparison"
+title: "SAE methods comparison"
 ---
 
 ```{r}
@@ -15,6 +15,8 @@ library(patchwork)
 library(scales)
 library(tidyr)
 library(tibble)
+library(purrr)
+library(readr)
 
 base_path <- here::here("data")
 output_path <- here::here("outputs")
@@ -26,7 +28,8 @@ method_labels <- c(
   "MRP Rich" = "Unit-level SAE\nwith poststratification"
 )
 method_levels <- names(method_labels)
-method_labeller <- labeller(method = as_labeller(method_labels))
+model_levels <- setdiff(method_levels, "Direct")
+method_labeller <- labeller(method = as_labeller(c(method_labels, "Truth" = "True values")))
 ```
 
 ```{r}
@@ -42,57 +45,24 @@ period_labels <- c(
   "2023" = "2022-2023",
   "2025" = "2024-2025"
 )
-year_colours <- c(
-  "2021" = "#2166ac",
-  "2023" = "#b2182b",
-  "2025" = "#4d9221"
+method_colours <- c(
+  "Direct" = "#7f7f7f",
+  "FH" = "#2F6F9F",
+  "BHF" = "#4d9221",
+  "MRP Rich" = "#D95F02"
 )
-effect_colours <- c(
-  "Area-level SAE" = "#2F6F9F",
-  "Unit-level SAE" = "#D95F02"
+sample_band_colours <- c(
+  "0" = "#bdbdbd",
+  "1-4" = "#fdae61",
+  "5-9" = "#74add1",
+  "10+" = "#313695"
 )
 selected_time_id <- 2025
 estimate_palette <- "magma"
-variance_tolerance <- 1e-12
-uncertainty_palette <- "Oranges"
+variance_tolerance <- 1e-8
 
-ci_width_label <- label_number(accuracy = 1, scale = 100, suffix = " pp")
-share_label <- label_percent(accuracy = 1)
-
-safe_limit <- function(x, fallback = 0.01, symmetric = FALSE, p = NULL) {
-  x <- x[is.finite(x)]
-  if (length(x) == 0) {
-    return(if (symmetric) c(-fallback, fallback) else c(0, fallback))
-  }
-
-  limit <- if (is.null(p)) {
-    max(abs(x), na.rm = TRUE)
-  } else if (symmetric) {
-    quantile(abs(x), p, na.rm = TRUE, names = FALSE)
-  } else {
-    quantile(x, p, na.rm = TRUE, names = FALSE)
-  }
-
-  if (!is.finite(limit) || limit == 0) {
-    limit <- fallback
-  }
-
-  if (symmetric) c(-limit, limit) else c(0, limit)
-}
-
-map_text_theme <- theme(
-  plot.title.position = "plot",
-  plot.title = element_text(size = 11, face = "bold", hjust = 0.5),
-  plot.subtitle = element_text(size = 10, hjust = 0.5, colour = "grey30"),
-  axis.title.y = element_text(
-    size = 12,
-    face = "bold",
-    angle = 90,
-    margin = margin(r = 15)
-  ),
-  legend.title = element_text(size = 10),
-  legend.text = element_text(size = 9)
-)
+minutes_label <- label_number(accuracy = 1)
+percent_label <- label_number(accuracy = 1, suffix = "%")
 
 annotation_theme <- theme(
   plot.title.position = "plot",
@@ -107,7 +77,8 @@ chart_theme <- theme_minimal(base_size = 12) +
     strip.text = element_text(size = 12, face = "bold"),
     plot.title = element_text(size = 18, face = "bold", hjust = 0.5),
     plot.subtitle = element_text(size = 15, hjust = 0.5, colour = "grey30"),
-    legend.position = "bottom"
+    legend.position = "bottom",
+    panel.grid.minor = element_blank()
   )
 
 colourbar_guide <- guide_colourbar(
@@ -117,170 +88,93 @@ colourbar_guide <- guide_colourbar(
 )
 
 map_panel_theme <- theme_void() +
-  map_text_theme +
   theme(
+    plot.title = element_text(size = 18, face = "bold", hjust = 0.5),
+    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey30"),
+    plot.caption = element_text(size = 10, hjust = 0.5, colour = "grey30"),
     strip.text = element_text(size = 11, face = "bold"),
+    legend.title = element_text(size = 10),
+    legend.text = element_text(size = 9),
     legend.position = "bottom"
   )
-
-estimate_fill_scale <- function(limits) {
-  scale_fill_viridis_c(
-    option = estimate_palette,
-    limits = limits,
-    breaks = pretty_breaks(n = 3),
-    oob = squish,
-    labels = share_label,
-    na.value = missing_fill,
-    name = "Estimate",
-    guide = colourbar_guide
-  )
-}
-
-ci_width_fill_scale <- function(limits) {
-  scale_fill_distiller(
-    palette = uncertainty_palette,
-    direction = 1,
-    limits = limits,
-    breaks = pretty_breaks(n = 3),
-    oob = squish,
-    labels = ci_width_label,
-    na.value = missing_fill,
-    name = "CI width",
-    guide = colourbar_guide
-  )
-}
-
-method_map <- function(data, fill_col) {
-  data |>
-    ggplot() +
-    geom_sf(aes(fill = .data[[fill_col]]), colour = "transparent") +
-    facet_wrap(vars(method), nrow = 1, labeller = method_labeller) +
-    map_panel_theme
-}
-```
-
-```{r}
-#| label: diag-helpers
-#| include: false
-
-read_estimate_set <- function(path, method_name, estimate_col, ci_width_col = NULL, variance_col = NULL) {
-  estimate_data <- read_csv(path, show_col_types = FALSE)
-
-  ci_width <- if (!is.null(ci_width_col)) {
-    estimate_data[[ci_width_col]]
-  } else if (!is.null(variance_col)) {
-    2 * qnorm(0.975) * sqrt(estimate_data[[variance_col]])
-  } else {
-    NA_real_
-  }
-
-  estimate_data |>
-    transmute(
-      method = method_name,
-      area_id,
-      time_id,
-      estimate = .data[[estimate_col]],
-      ci_width = ci_width,
-      variance = if (is.null(variance_col)) NA_real_ else .data[[variance_col]]
-    )
-}
-
-read_draw_bundle <- function(path, label) {
-  if (!file.exists(path)) {
-    stop(label, " not found: ", path)
-  }
-
-  bundle <- readRDS(path)
-  required_fields <- c(
-    "schema_version", "route", "model", "n_draws", "fixed", "area",
-    "time", "hyperparameters", "area_index", "time_index"
-  )
-  missing_fields <- setdiff(required_fields, names(bundle))
-  if (length(missing_fields) > 0) {
-    stop(
-      label,
-      " is missing fields: ",
-      paste(missing_fields, collapse = ", ")
-    )
-  }
-
-  draw_components <- bundle[c("fixed", "area", "time", "hyperparameters")]
-  if (!all(vapply(draw_components, is.matrix, logical(1)))) {
-    stop(label, " draw components must all be matrices.")
-  }
-  if (!all(vapply(draw_components, ncol, integer(1)) == bundle$n_draws)) {
-    stop(label, " draw components do not have the declared number of draws.")
-  }
-
-  bundle
-}
-
-extract_hyperparameter_draws <- function(draw_matrix, name_pattern, label) {
-  matching_names <- grep(name_pattern, rownames(draw_matrix), value = TRUE)
-  if (length(matching_names) != 1) {
-    stop(
-      "Expected one ",
-      label,
-      " hyperparameter; found: ",
-      paste(matching_names, collapse = ", ")
-    )
-  }
-
-  as.numeric(draw_matrix[matching_names, ])
-}
 ```
 
 ```{r}
 #| label: diag-load-data
 #| include: false
 
-estimate_sets <- bind_rows(
-  read_estimate_set(
-    file.path(output_path, "freqcyc_estimates_direct.csv"),
-    "Direct",
-    "direct_estimate",
-    variance_col = "variance"
-  ),
-  read_estimate_set(
-    file.path(output_path, "freqcyc_estimates_fh.csv"),
-    "FH",
-    "fh_estimate",
-    ci_width_col = "fh_ci_width"
-  ),
-  read_estimate_set(
-    file.path(output_path, "freqcyc_estimates_bhf.csv"),
-    "BHF",
-    "bhf_estimate",
-    ci_width_col = "bhf_ci_width"
-  ),
-  read_estimate_set(
-    file.path(output_path, "freqcyc_estimates_mrp_rich.csv"),
-    "MRP Rich",
-    "mrp_estimate",
-    ci_width_col = "mrp_ci_width"
-  )
+# True values from the data-generating model (see the simulation section)
+truth <- readr::read_csv(
+  file.path(base_path, "clean", "truth_area_time.csv"),
+  show_col_types = FALSE
+) |>
+  dplyr::select(area_id, msoa_name, time_id, true_mean_log, true_area_effect)
+
+true_parameters <- readr::read_csv(
+  file.path(base_path, "clean", "true_parameters.csv"),
+  show_col_types = FALSE
 )
 
-diagnostic_estimates <- estimate_sets |>
+# Direct estimates: 95% confidence intervals from the sampling variance
+direct_file <- readr::read_csv(
+  file.path(output_path, "activetravel_estimates_direct.csv"),
+  show_col_types = FALSE
+)
+
+sample_sizes <- direct_file |>
+  dplyr::select(area_id, time_id, n)
+
+direct_estimates <- direct_file |>
+  transmute(
+    method = "Direct",
+    area_id,
+    time_id,
+    estimate = direct_estimate,
+    valid_variance = is.finite(variance) & variance > variance_tolerance,
+    lower = if_else(valid_variance, estimate - qnorm(0.975) * sqrt(variance), NA_real_),
+    upper = if_else(valid_variance, estimate + qnorm(0.975) * sqrt(variance), NA_real_)
+  ) |>
+  select(-valid_variance)
+
+# Model-based estimates: 95% credible intervals from the posterior draws
+read_model_estimates <- function(file, method, prefix) {
+  read_csv(file.path(output_path, file), show_col_types = FALSE) |>
+    transmute(
+      method = method,
+      area_id,
+      time_id,
+      estimate = .data[[paste0(prefix, "_estimate")]],
+      lower = .data[[paste0(prefix, "_lower")]],
+      upper = .data[[paste0(prefix, "_upper")]]
+    )
+}
+
+evaluation <- bind_rows(
+  direct_estimates,
+  read_model_estimates("activetravel_estimates_fh.csv", "FH", "fh"),
+  read_model_estimates("activetravel_estimates_bhf.csv", "BHF", "bhf"),
+  read_model_estimates("activetravel_estimates_mrp_rich.csv", "MRP Rich", "mrp")
+) |>
+  left_join(sample_sizes, by = c("area_id", "time_id")) |>
+  left_join(truth, by = c("area_id", "time_id")) |>
   mutate(
     method = factor(method, levels = method_levels),
-    display_estimate = if_else(
-      method == "Direct" &
-        (!is.finite(estimate) |
-          !is.finite(variance) |
-          variance <= variance_tolerance),
-      NA_real_,
-      estimate
-    )
+    n = replace_na(n, 0L),
+    sample_band = cut(
+      n,
+      breaks = c(-Inf, 0, 4, 9, Inf),
+      labels = c("0", "1-4", "5-9", "10+")
+    ),
+    error = estimate - true_mean_log,
+    covered = true_mean_log >= lower & true_mean_log <= upper,
+    ci_width = upper - lower
   )
 
-area_draw_bundle <- read_draw_bundle(
-  file.path(output_path, "freqcyc_posterior_draws_area.rds"),
-  "Area-level posterior-draw bundle"
-)
-unit_mrp_draw_bundle <- read_draw_bundle(
-  file.path(output_path, "freqcyc_posterior_draws_unit_mrp.rds"),
-  "Unit-level MRP posterior-draw bundle"
+# Posterior-draw bundles exported by the three model-based workbooks
+draw_bundles <- list(
+  "FH" = readRDS(file.path(output_path, "activetravel_posterior_draws_area.rds")),
+  "BHF" = readRDS(file.path(output_path, "activetravel_posterior_draws_unit_summary.rds")),
+  "MRP Rich" = readRDS(file.path(output_path, "activetravel_posterior_draws_unit_mrp.rds"))
 )
 
 msoa_boundaries <- st_read(
@@ -291,959 +185,476 @@ msoa_boundaries <- st_read(
   filter(str_starts(area_id, "W"))
 ```
 
-```{r}
-#| label: diag-derived-data
-#| include: false
-
-ci_width_colour_limits <- safe_limit(
-  diagnostic_estimates$ci_width,
-  p = 0.9
-)
-ci_width_axis_limits <- safe_limit(diagnostic_estimates$ci_width)
-
-estimate_colour_limits <- safe_limit(
-  diagnostic_estimates$display_estimate,
-  fallback = 0.1,
-  p = 0.97
-)
-
-estimate_plot_data <- diagnostic_estimates |>
-  filter(is.finite(display_estimate)) |>
-  mutate(
-    method = factor(method, levels = method_levels),
-    time_id = factor(time_id, levels = period_order)
-  )
-
-estimate_map_data <- msoa_boundaries |>
-  left_join(diagnostic_estimates, by = "area_id") |>
-  mutate(
-    time_id = factor(time_id, levels = sort(unique(time_id))),
-    method = factor(method, levels = method_levels)
-  )
-
-reference_method <- "MRP Rich"
-
-method_agreement <- diagnostic_estimates |>
-  filter(method != reference_method) |>
-  inner_join(
-    diagnostic_estimates |>
-      filter(method == reference_method) |>
-      select(area_id, time_id, reference_estimate = estimate),
-    by = c("area_id", "time_id")
-  ) |>
-  mutate(
-    method = factor(method, levels = setdiff(method_levels, reference_method)),
-    time_id = factor(time_id, levels = sort(unique(time_id)))
-  ) |>
-  filter(!is.na(estimate), !is.na(reference_estimate))
-
-agreement_limits <- safe_limit(
-  c(method_agreement$estimate, method_agreement$reference_estimate),
-  fallback = 0.1,
-  p = 0.99
-)
-
-ci_map_data <- msoa_boundaries |>
-  left_join(diagnostic_estimates, by = "area_id") |>
-  filter(time_id == selected_time_id) |>
-  mutate(
-    method = factor(method, levels = method_levels),
-    ci_width = if_else(
-      method == "Direct" & ci_width == 0,
-      NA_real_,
-      ci_width
-    )
-  )
-
-iid_files <- c(
-  "Area-level SAE" = "freqcyc_iid_effect_fh.csv",
-  "Unit-level SAE" = "freqcyc_iid_effect_mrp_rich.csv"
-)
-
-iid_effects <- names(iid_files) |>
-  lapply(\(model_name) {
-    read_csv(
-      file.path(output_path, iid_files[[model_name]]),
-      show_col_types = FALSE
-    ) |>
-      transmute(model = model_name, area_id, effect = iid_effect_pp)
-  }) |>
-  bind_rows() |>
-  mutate(
-    model = factor(model, levels = names(iid_files))
-  )
-
-area_reference_probability <- diagnostic_estimates |>
-  filter(method == "FH") |>
-  summarise(value = mean(estimate, na.rm = TRUE)) |>
-  pull(value)
-unit_reference_probability <- diagnostic_estimates |>
-  filter(method == "MRP Rich") |>
-  summarise(value = mean(estimate, na.rm = TRUE)) |>
-  pull(value)
-
-make_effect_variance_draws <- function(
-  bundle,
-  model_name,
-  reference_probability,
-  identity_link
-) {
-  area_precision <- extract_hyperparameter_draws(
-    bundle$hyperparameters,
-    "^Precision for area_inla_id$",
-    "area-effect precision"
-  )
-  temporal_precision <- extract_hyperparameter_draws(
-    bundle$hyperparameters,
-    "^Precision for time_inla_id$",
-    "temporal precision"
-  )
-
-  to_response_variance <- function(precision) {
-    latent_variance <- 1 / precision
-
-    if (identity_link) {
-      return(100^2 * latent_variance)
-    }
-
-    response_slope <- reference_probability * (1 - reference_probability)
-    (100 * response_slope)^2 * latent_variance
-  }
-
-  tibble(
-    model = model_name,
-    spatial = to_response_variance(area_precision),
-    temporal = to_response_variance(temporal_precision)
-  )
-}
-
-bym2_effect_summary <- bind_rows(
-  make_effect_variance_draws(
-    area_draw_bundle,
-    "Area-level SAE",
-    area_reference_probability,
-    identity_link = TRUE
-  ),
-  make_effect_variance_draws(
-    unit_mrp_draw_bundle,
-    "Unit-level SAE",
-    unit_reference_probability,
-    identity_link = FALSE
-  )
-) |>
-  pivot_longer(
-    cols = c(spatial, temporal),
-    names_to = "effect",
-    values_to = "effect_variance_pp2"
-  ) |>
-  group_by(model, effect) |>
-  summarise(
-    median = median(effect_variance_pp2),
-    lower = quantile(effect_variance_pp2, 0.025),
-    upper = quantile(effect_variance_pp2, 0.975),
-    .groups = "drop"
-  ) |>
-  mutate(
-    model = factor(
-      model,
-      levels = c("Area-level SAE", "Unit-level SAE")
-    ),
-    effect = factor(effect, levels = c("temporal", "spatial")),
-    interval_label = sprintf("%.2f [%.2f, %.2f]", median, lower, upper)
-  )
-
-bym2_phi_summary <- bind_rows(
-  tibble(
-    model = "Area-level SAE",
-    phi = extract_hyperparameter_draws(
-      area_draw_bundle$hyperparameters,
-      "^Phi for area_inla_id$|^Phi ",
-      "area-level BYM2 phi"
-    )
-  ),
-  tibble(
-    model = "Unit-level SAE",
-    phi = extract_hyperparameter_draws(
-      unit_mrp_draw_bundle$hyperparameters,
-      "^Phi for area_inla_id$|^Phi ",
-      "unit-level BYM2 phi"
-    )
-  )
-) |>
-  group_by(model) |>
-  summarise(
-    median = median(phi),
-    lower = quantile(phi, 0.025),
-    upper = quantile(phi, 0.975),
-    .groups = "drop"
-  ) |>
-  mutate(
-    model = factor(
-      model,
-      levels = c("Unit-level SAE", "Area-level SAE")
-    ),
-    interval_label = sprintf("%.2f [%.2f, %.2f]", median, lower, upper)
-  )
-
-direct_evidence <- read_csv(
-  file.path(output_path, "freqcyc_estimates_direct.csv"),
-  show_col_types = FALSE
-) |>
-  select(area_id, time_id, direct_estimate, variance, n)
-
-evidence_adjustment_summary <- diagnostic_estimates |>
-  filter(method %in% c("FH", "MRP Rich")) |>
-  select(method, area_id, time_id, model_estimate = estimate) |>
-  inner_join(direct_evidence, by = c("area_id", "time_id")) |>
-  filter(is.finite(direct_estimate), is.finite(model_estimate), n > 0) |>
-  mutate(
-    model = recode(
-      as.character(method),
-      "FH" = "Area-level SAE",
-      "MRP Rich" = "Unit-level SAE"
-    ),
-    sample_band = cut(
-      n,
-      breaks = c(0, 4, 9, 19, Inf),
-      labels = c("1-4", "5-9", "10-19", "20+"),
-      right = TRUE
-    ),
-    adjustment_pp = 100 * (model_estimate - direct_estimate)
-  ) |>
-  group_by(model, sample_band) |>
-  summarise(
-    median = median(adjustment_pp),
-    lower = quantile(adjustment_pp, 0.25),
-    upper = quantile(adjustment_pp, 0.75),
-    domains = n(),
-    .groups = "drop"
-  ) |>
-  mutate(
-    model = factor(model, levels = c("Area-level SAE", "Unit-level SAE")),
-    sample_position = as.numeric(sample_band) + if_else(
-      model == "Area-level SAE",
-      -0.07,
-      0.07
-    )
-  )
-```
-
-We can now compare the direct estimates and three model-based SAE approaches developed in the preceding sections in order to show how each approach changes the estimates, and their uncertainty. The comparison serve to illustrate the practical trade-offs that researchers should consider when selecting an approach for their own data and estimand. 
+Because the outcome in this tutorial is simulated, we know the true area mean of log weekly active travel minutes for every MSOA-year, including those without respondents. This lets us go beyond comparing the methods with one another: we can check each method against the truth, using the measures that are standard in small area estimation, and ask the questions an urban analyst would ask of a set of local estimates. Can they be mapped with confidence? Do they rank neighbourhoods correctly? Do they detect real change over time?
 
 The table below summarises the main data requirements, strengths, and limitations of each method.
 
 | Method | Estimation approach | Aux. data requirements | Main limitation |
 |---|---|---|---|
-| Direct estimation | Uses survey responses within each MSOA-year cell to calculate a survey-weighted direct estimate. | None | Sparse or missing cells can produce unstable estimates or invalid sampling variances. |
+| Direct estimation | Uses survey responses within each MSOA-year cell to calculate a survey-weighted direct estimate. | None | Sparse or missing cells produce unstable estimates or invalid sampling variances. |
 | Area-level SAE | Uses direct estimates and sampling variances, then smooths them with an area-level model. | Low | Depends on the reliability of the direct estimates and their sampling variances. |
-| Unit-level SAE with predictor summaries | Fits a unit-level model to survey microdata, then evaluates it using MSOA-level predictor summaries. | Moderate | Area summaries may not adequately represent the target population. Not robust for binary indicator. |
-| Unit-level SAE with poststratification | Fits a unit-level model to survey microdata, predicts age-sex-car population cells, then aggregates using cell counts. | High | Adding more predictors produces suppressed cells (false population zeros). |
+| Unit-level SAE with predictor summaries | Fits a unit-level model to survey microdata, then evaluates it using MSOA-level predictor summaries. | Moderate | Area averages of the predictors cannot capture non-linear effects (here, of age) or the joint composition of the population. |
+| Unit-level SAE with poststratification | Fits a unit-level model to survey microdata, predicts age-sex-car population cells, then aggregates using cell counts. | High | Requires joint population counts; adding more predictors produces sparse or suppressed cells. |
 
-## Smoothing and target population adjustment
+All comparisons are made on the scale on which the models were fitted, the area mean of log-minutes. On this scale an error of 0.10 corresponds to an estimate about 10% too high, so errors can be read approximately as relative errors in minutes per week.
 
-The distribution and rank plots compare the spread of MSOA-year estimates across methods, while the maps compare the local pattern of estimated frequent cycling.
+## Accuracy against the true values
 
-- **Direct estimates** for domains with non-missing estimates and positive variances vary substantially, while model-based estimates are more concentrated.
-- The **area-level model** primarily improves the precision of direct estimates, although weak survey evidence limits this improvement. Estimates differ markedly between 2025, which has stronger evidence and a higher median sample size, and the 2021 and 2023 waves, which have weaker evidence.
-- The **unit-level models** instead model individual-level patterns and reveal a directional increase in frequent cycling among Welsh adults over time.
+We use four standard measures, each computed by comparing an estimate $\hat\theta_{dt}$ with the true value $\theta_{dt}$ for MSOA $d$ in wave $t$:
+
+- **Bias**, the average error $\hat\theta_{dt} - \theta_{dt}$: whether a method is systematically too high or too low.
+- **Root mean squared error (RMSE)**, $\sqrt{\text{mean}\{(\hat\theta_{dt} - \theta_{dt})^2\}}$: the typical size of the error, combining bias and variability.
+- **Coverage**: the percentage of 95% intervals that contain the true value. Well-calibrated intervals should cover the truth about 95% of the time; lower coverage means the method is overconfident.
+- **Mean interval width**: how precise the method claims to be. Narrow intervals are only useful if their coverage is close to 95%.
+
+Direct estimates exist only for MSOA-years with respondents, and their intervals only where the sampling variance is positive. For a fair comparison, the table uses the MSOA-years with at least one respondent, for all four methods.
 
 ```{r}
-#| label: diag-estimate-density-map
+#| label: diag-accuracy-table
+
+summarise_accuracy <- function(data) {
+  data |>
+    summarise(
+      `MSOA-years` = sum(is.finite(estimate)),
+      Bias = mean(error, na.rm = TRUE),
+      RMSE = sqrt(mean(error^2, na.rm = TRUE)),
+      `Typical error (%)` = 100 * (exp(RMSE) - 1),
+      `Coverage (%)` = 100 * mean(covered, na.rm = TRUE),
+      `Mean CI width` = mean(ci_width, na.rm = TRUE),
+      .groups = "drop"
+    )
+}
+
+evaluation |>
+  filter(n > 0) |>
+  group_by(Method = method) |>
+  summarise_accuracy() |>
+  mutate(
+    Method = unname(str_replace(method_labels[as.character(Method)], "\n", " ")),
+    across(c(Bias, RMSE, `Mean CI width`), ~ round(.x, 3)),
+    across(c(`Typical error (%)`, `Coverage (%)`), ~ round(.x, 1))
+  )
+```
+
+The differences between methods are largest where the survey evidence is thinnest. The figure breaks RMSE and coverage down by the number of respondents in each MSOA-year, including the MSOA-years with no respondents, for which only the model-based methods produce estimates.
+
+```{r}
+#| label: diag-accuracy-by-sample
 #| echo: false
-#| fig-width: 18
-#| fig-height: 12
+#| fig-width: 16
+#| fig-height: 6
 #| out-width: "100%"
 
-route_labels <- c(
-  "Direct" = "Direct estimation",
-  "FH" = "Area-level SAE",
-  "BHF" = "Unit-level SAE + predictor summaries",
-  "MRP Rich" = "Unit-level SAE + poststratification"
-)
+accuracy_by_band <- evaluation |>
+  group_by(method, sample_band) |>
+  summarise_accuracy() |>
+  filter(`MSOA-years` > 0)
 
-density_theme <- theme_minimal(base_size = 12) +
-  theme(
-    panel.grid.minor = element_blank(),
-    panel.grid.major = element_line(colour = "#E3E6EA", linewidth = 0.35),
-    plot.title = element_text(size = 12.5, face = "bold", hjust = 0),
-    axis.title = element_text(size = 11, face = "bold"),
-    axis.text = element_text(size = 10, colour = "#30343B"),
-    legend.title = element_text(size = 10.5, face = "bold"),
-    legend.text = element_text(size = 10),
-    plot.margin = margin(5, 8, 5, 5)
-  )
+rmse_panel <- accuracy_by_band |>
+  ggplot(aes(sample_band, RMSE, colour = method, group = method)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  scale_colour_manual(values = method_colours, labels = method_labels, name = NULL) +
+  scale_y_continuous(limits = c(0, NA)) +
+  labs(
+    title = "RMSE",
+    x = "Respondents in the MSOA-year",
+    y = "RMSE (log scale)"
+  ) +
+  chart_theme
 
-make_route_density <- function(method_name, show_x_title = FALSE) {
-  estimate_plot_data |>
-    filter(method == method_name) |>
-    ggplot(aes(x = display_estimate, colour = time_id, fill = time_id)) +
-    geom_density(linewidth = 0.9, alpha = 0.2, na.rm = TRUE) +
-    scale_x_continuous(
-      breaks = seq(0, 0.10, by = 0.025),
-      labels = label_percent(accuracy = 0.1),
-      limits = c(0, 0.15),
-      expand = expansion(mult = c(0, 0.015))
-    ) +
-    scale_colour_manual(
-      values = year_colours,
-      breaks = as.character(period_order),
-      labels = unname(period_labels[as.character(period_order)])
-    ) +
-    scale_fill_manual(
-      values = year_colours,
-      breaks = as.character(period_order),
-      labels = unname(period_labels[as.character(period_order)])
-    ) +
-    guides(
-      fill = "none",
-      colour = guide_legend(order = 1)
-    ) +
-    labs(
-      title = unname(route_labels[[method_name]]),
-      x = if (show_x_title) "Estimated frequent-cycling prevalence" else NULL,
-      y = "Density",
-      colour = "Survey period"
-    ) +
-    density_theme
-}
+coverage_panel <- accuracy_by_band |>
+  filter(is.finite(`Coverage (%)`)) |>
+  ggplot(aes(sample_band, `Coverage (%)`, colour = method, group = method)) +
+  geom_hline(yintercept = 95, linetype = "dashed", colour = "grey50") +
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  scale_colour_manual(values = method_colours, labels = method_labels, name = NULL) +
+  scale_y_continuous(limits = c(NA, 100)) +
+  labs(
+    title = "Coverage of 95% intervals",
+    x = "Respondents in the MSOA-year",
+    y = "Coverage (%)"
+  ) +
+  chart_theme
 
-make_route_map <- function(method_name, year, show_year = FALSE) {
-  map_data <- estimate_map_data |>
-    filter(method == method_name, time_id == year)
-
-  ggplot(map_data) +
-    geom_sf(aes(fill = display_estimate), colour = "transparent") +
-    scale_fill_viridis_c(
-      name = "Estimate",
-      option = estimate_palette,
-      limits = c(0, 0.08),
-      breaks = seq(0, 0.08, by = 0.02),
-      labels = label_percent(accuracy = 1),
-      oob = squish,
-      na.value = missing_fill,
-      guide = guide_colourbar(
-        title.position = "top",
-        barwidth = grid::unit(55, "mm"),
-        barheight = grid::unit(4, "mm")
-      )
-    ) +
-    coord_sf(datum = NA, expand = FALSE) +
-    labs(
-      title = if (show_year) {
-        unname(period_labels[[as.character(year)]])
-      } else {
-        NULL
-      }
-    ) +
-    theme_void(base_size = 12) +
-    theme(
-      plot.title = element_text(size = 12.5, face = "bold", hjust = 0.5),
-      legend.title = element_text(size = 10.5, face = "bold"),
-      legend.text = element_text(size = 10),
-      plot.margin = margin(0, 0, 0, 0)
-    )
-}
-
-density_panels <- lapply(seq_along(method_levels), function(method_index) {
-  make_route_density(
-    method_levels[[method_index]],
-    show_x_title = method_index == length(method_levels)
-  )
-})
-
-map_panels <- unlist(lapply(seq_along(method_levels), function(method_index) {
-  lapply(period_order, function(year) {
-    make_route_map(
-      method_levels[[method_index]],
-      year,
-      show_year = method_index == 1
-    )
-  })
-}), recursive = FALSE)
-
-density_column <- (
-  wrap_plots(density_panels, ncol = 1) +
-    plot_layout(guides = "collect")
-) &
-  theme(
-    legend.position = "bottom",
-    legend.box = "horizontal",
-    legend.box.just = "left",
-    legend.justification = "left"
-  )
-
-map_grid <- (
-  wrap_plots(map_panels, ncol = 3) +
-    plot_layout(guides = "collect")
-) &
-  theme(
-    legend.position = "bottom",
-    legend.box.just = "center"
-  )
-
-(density_column | map_grid) +
-  plot_layout(widths = c(1.25, 1.75), guides = "keep") +
+(rmse_panel | coverage_panel) +
+  plot_layout(guides = "collect") +
   plot_annotation(
-    title = "Estimated frequent-cycling prevalence across SAE routes",
-    subtitle = "Domains with missing estimates or invalid variances excluded",
+    title = "Accuracy by sample size",
+    subtitle = "Dashed line: nominal 95% coverage",
     theme = annotation_theme
   ) &
   theme(legend.position = "bottom")
 ```
 
+Three patterns stand out:
+
+- **Direct estimates are very imprecise at this geography**, and their intervals contain the true value less often than the nominal 95%, because sampling variances based on a handful of respondents are themselves unreliable.
+- **Direct estimates are also slightly too low on average, and the area-level model largely inherits this.** This reflects the design of this tutorial: respondents were assigned to MSOAs at random within their local authority, so the respondents in an MSOA do not reflect its population mix. Survey weights correct the composition of the whole sample, but not of each MSOA. The unit-level methods correct for it, because they model each respondent's characteristics and then reweight to each MSOA's Census population.
+- **The gains from modelling are largest where the evidence is weakest**, in MSOA-years with only a few respondents. Only three MSOA-years have no respondents at all, so the results for that group rest on very few cases.
+
+The scatterplots show every MSOA-year estimate against its true value. Points on the dashed line are exactly right; vertical spread around the line is error.
+
 ```{r}
-#| label: diag-method-agreement
+#| label: diag-estimate-vs-truth
 #| echo: false
 #| fig-width: 18
-#| fig-height: 5
+#| fig-height: 6
 #| out-width: "100%"
 
-method_agreement |>
-  ggplot(aes(x = estimate, y = reference_estimate, colour = time_id)) +
-  geom_abline(slope = 1, intercept = 0, linetype = "dashed", colour = "grey55") +
-  geom_point(alpha = 0.55, size = 1.2) +
+scatter_limits <- exp(quantile(
+  c(evaluation$true_mean_log, evaluation$estimate),
+  c(0.005, 0.995),
+  na.rm = TRUE
+))
+
+evaluation |>
+  filter(is.finite(estimate)) |>
+  ggplot(aes(exp(true_mean_log), exp(estimate), colour = sample_band)) +
+  geom_abline(linetype = "dashed", colour = "grey40") +
+  geom_point(alpha = 0.5, size = 1.1) +
   facet_wrap(vars(method), nrow = 1, labeller = method_labeller) +
-  coord_equal(xlim = agreement_limits, ylim = agreement_limits) +
-  scale_x_continuous(labels = share_label) +
-  scale_y_continuous(labels = share_label) +
-  scale_colour_manual(values = year_colours) +
+  scale_x_log10(labels = minutes_label) +
+  scale_y_log10(labels = minutes_label) +
+  coord_equal(xlim = scatter_limits, ylim = scatter_limits) +
+  scale_colour_manual(values = sample_band_colours, name = "Respondents") +
+  guides(colour = guide_legend(override.aes = list(size = 3, alpha = 1))) +
   labs(
-    title = "Cross-method comparison",
-    subtitle = "Points are MSOA-year domains",
-    x = "Comparison estimate",
-    y = "Unit-level SAE with poststratification (MRP)",
-    colour = "Survey year"
+    title = "Estimates against true values",
+    subtitle = "Geometric mean minutes per week; all MSOA-years and waves",
+    x = "True value",
+    y = "Estimate"
   ) +
-  chart_theme +
-  theme(panel.grid.minor = element_blank())
+  chart_theme
 ```
 
-Differences between the estimates from the two unit-level models are more subtle because and lie in how the individual predictions are projected to the MSOA--year estimation domains.
+Direct estimates scatter widely around the truth, and most of the spread comes from MSOA-years with few respondents. All three model-based methods pull these estimates towards the line. The two unit-level methods, which model respondents' own characteristics and then use the population composition of each MSOA, track the truth most closely. They perform similarly here, with poststratification, which uses the full age--sex--car-access composition rather than averages, mainly reducing the small remaining bias.
 
-**Poststratification** changes how the predicted population cells are aggregated. By examining the two MSOAs with the largest increase and decrease after adjusting to the Census population shares, we see that the Cardiff MSOA with higher proportions of groups that are more likely to be frequent cyclists (e.g., 16-49 males with no cars) sees an upward poststratified adjustment compared to the other where there are higher proportions of groups with lower probabilities (e.g., 50+ females with access to a car).
+## Mapping the estimates
+
+For an urban analyst, the estimates will usually end up on a map. The first figure shows the true values for the most recent wave next to each method's estimates, all on the same colour scale. The second shows where each method goes wrong: blue where it underestimates, red where it overestimates.
 
 ```{r}
-#| label: diag-poststratification-effect
+#| label: diag-estimate-maps
 #| echo: false
 #| fig-width: 18
 #| fig-height: 7
 #| out-width: "100%"
 
-poststrat_age_levels <- c("16_24", "25_34", "35_49", "50_64", "65_plus")
+map_levels <- c("Truth", method_levels)
 
-poststrat_domain_frame <- read_csv(
-  file.path(base_path, "clean", "domain_msoayear.csv"),
-  show_col_types = FALSE
+estimate_map_data <- bind_rows(
+  truth |>
+    filter(time_id == selected_time_id) |>
+    transmute(method = "Truth", area_id, value = true_mean_log),
+  evaluation |>
+    filter(time_id == selected_time_id) |>
+    transmute(method = as.character(method), area_id, value = estimate)
 ) |>
-  select(area_id, time_id, msoa_name, area_inla_id, time_inla_id)
+  mutate(method = factor(method, levels = map_levels))
 
-poststrat_area_index <- poststrat_domain_frame |>
-  distinct(area_id, area_inla_id)
-poststrat_time_index <- poststrat_domain_frame |>
-  distinct(time_id, time_inla_id)
+truth_range <- exp(range(truth$true_mean_log[truth$time_id == selected_time_id]))
 
-poststrat_cells <- read_csv(
-  file.path(base_path, "clean", "poststrat_freqcyc_age_sex_car_21.csv"),
-  show_col_types = FALSE
-) |>
-  mutate(
-    age_band = factor(age_band, levels = poststrat_age_levels),
-    sex = factor(sex, levels = c(1, 2), labels = c("Male", "Female")),
-    caraccess = as.integer(caraccess)
-  ) |>
-  filter(time_id == selected_time_id, pop_count > 0) |>
-  left_join(poststrat_area_index, by = "area_id") |>
-  left_join(poststrat_time_index, by = "time_id") |>
-  arrange(area_inla_id, age_band, sex, caraccess)
-
-if (anyNA(poststrat_cells$area_inla_id) ||
-    anyNA(poststrat_cells$time_inla_id)) {
-  stop("Poststratification inputs could not be matched to the model indices.")
-}
-
-poststrat_fixed_draws <- unit_mrp_draw_bundle$fixed
-poststrat_area_draws <- unit_mrp_draw_bundle$area
-poststrat_time_draws <- unit_mrp_draw_bundle$time
-poststrat_fixed_terms <- rownames(poststrat_fixed_draws)
-
-if (!setequal(
-  rownames(poststrat_area_draws),
-  as.character(poststrat_area_index$area_inla_id)
-) || !setequal(
-  rownames(poststrat_time_draws),
-  as.character(poststrat_time_index$time_inla_id)
-)) {
-  stop("Posterior-draw indices do not match the poststratification frame.")
-}
-
-poststrat_prediction_matrix <- model.matrix(
-  ~age_band + sex + caraccess,
-  data = poststrat_cells
-)
-missing_poststrat_terms <- setdiff(
-  poststrat_fixed_terms,
-  colnames(poststrat_prediction_matrix)
-)
-if (length(missing_poststrat_terms) > 0) {
-  stop(
-    "The poststratification matrix is missing fixed terms: ",
-    paste(missing_poststrat_terms, collapse = ", ")
-  )
-}
-poststrat_prediction_matrix <- poststrat_prediction_matrix[
-  , poststrat_fixed_terms, drop = FALSE
-]
-
-poststrat_linear_predictor <-
-  poststrat_prediction_matrix %*% poststrat_fixed_draws +
-  poststrat_area_draws[
-    as.character(poststrat_cells$area_inla_id),
-    ,
-    drop = FALSE
-  ] +
-  poststrat_time_draws[
-    as.character(poststrat_cells$time_inla_id),
-    ,
-    drop = FALSE
-  ]
-poststrat_cell_draws <- plogis(poststrat_linear_predictor)
-
-aggregate_poststrat_draws <- function(draw_matrix, weights, groups) {
-  weighted_sum <- rowsum(
-    draw_matrix * weights,
-    group = groups,
-    reorder = FALSE
-  )
-  weight_sum <- rowsum(weights, group = groups, reorder = FALSE)
-  weighted_sum / as.numeric(weight_sum)
-}
-
-poststrat_equal_draws <- aggregate_poststrat_draws(
-  poststrat_cell_draws,
-  weights = rep(1, nrow(poststrat_cells)),
-  groups = poststrat_cells$area_id
-)
-poststrat_weighted_draws <- aggregate_poststrat_draws(
-  poststrat_cell_draws,
-  weights = poststrat_cells$pop_count,
-  groups = poststrat_cells$area_id
-)
-
-poststrat_effects <- tibble(
-  area_id = rownames(poststrat_equal_draws),
-  equal_cell_estimate = rowMeans(poststrat_equal_draws),
-  poststratified_estimate = rowMeans(poststrat_weighted_draws),
-  estimate_change = rowMeans(poststrat_weighted_draws - poststrat_equal_draws)
-) |>
-  left_join(
-    poststrat_domain_frame |>
-      filter(time_id == selected_time_id) |>
-      select(area_id, msoa_name),
-    by = "area_id"
-  )
-
-poststrat_cases <- bind_rows(
-  poststrat_effects |>
-    slice_min(estimate_change, n = 1, with_ties = FALSE) |>
-    mutate(case_type = "Largest decrease"),
-  poststrat_effects |>
-    slice_max(estimate_change, n = 1, with_ties = FALSE) |>
-    mutate(case_type = "Largest increase")
-) |>
-  mutate(
-    case_type = factor(
-      case_type,
-      levels = c("Largest decrease", "Largest increase")
-    ),
-    case_label = paste0(
-      case_type,
-      "\n",
-      msoa_name,
-      ": ",
-      sprintf("%+.2f pp", estimate_change * 100)
-    ),
-    case_label = factor(case_label, levels = case_label)
-  )
-
-poststrat_cell_summary <- poststrat_cells |>
-  mutate(cell_estimate = rowMeans(poststrat_cell_draws)) |>
-  group_by(area_id, time_id) |>
-  mutate(population_share = pop_count / sum(pop_count)) |>
-  ungroup() |>
-  inner_join(
-    poststrat_cases |>
-      select(area_id, case_type, case_label),
-    by = "area_id"
-  ) |>
-  mutate(
-    age_label = recode(
-      as.character(age_band),
-      "16_24" = "16-24",
-      "25_34" = "25-34",
-      "35_49" = "35-49",
-      "50_64" = "50-64",
-      "65_plus" = "65+"
-    ),
-    sex_label = ifelse(sex == "Female", "F", "M"),
-    car_label = ifelse(caraccess == 1, "car", "no car"),
-    cell_label = paste(age_label, sex_label, car_label, sep = " | ")
-  )
-
-poststrat_cell_order <- poststrat_cell_summary |>
-  group_by(cell_label) |>
-  summarise(mean_prediction = mean(cell_estimate), .groups = "drop") |>
-  arrange(mean_prediction) |>
-  pull(cell_label)
-poststrat_cell_summary$cell_label <- factor(
-  poststrat_cell_summary$cell_label,
-  levels = poststrat_cell_order
-)
-
-poststrat_references <- poststrat_cases |>
-  select(
-    area_id,
-    case_label,
-    equal_cell_estimate,
-    poststratified_estimate
-  ) |>
-  pivot_longer(
-    cols = c(equal_cell_estimate, poststratified_estimate),
-    names_to = "reference_method",
-    values_to = "reference_estimate"
-  ) |>
-  mutate(
-    reference_method = recode(
-      reference_method,
-      equal_cell_estimate = "Unweighted average",
-      poststratified_estimate = "Census-weighted MRP"
-    ),
-    reference_method = factor(
-      reference_method,
-      levels = c("Unweighted average", "Census-weighted MRP")
-    )
-  )
-
-ggplot(
-  poststrat_cell_summary,
-  aes(
-    x = cell_estimate,
-    y = cell_label,
-    size = population_share
-  )
-) +
-  geom_point(
-    shape = 21,
-    fill = alpha("#2166AC", 0.45),
-    colour = "#174A7E",
-    stroke = 0.5
-  ) +
-  geom_vline(
-    data = poststrat_references,
-    aes(
-      xintercept = reference_estimate,
-      colour = reference_method,
-      linetype = reference_method
-    ),
-    linewidth = 1.2,
-    inherit.aes = FALSE
-  ) +
-  facet_wrap(vars(case_label), nrow = 1) +
-  scale_x_continuous(labels = label_percent(accuracy = 0.1)) +
-  scale_size_continuous(
-    range = c(3.2, 12),
-    labels = label_percent(accuracy = 1),
-    name = "Census population share"
-  ) +
-  scale_colour_manual(
-    values = c(
-      "Unweighted average" = "#5F6368",
-      "Census-weighted MRP" = "#B35806"
-    ),
-    name = NULL
-  ) +
-  scale_linetype_manual(
-    values = c(
-      "Unweighted average" = "dashed",
-      "Census-weighted MRP" = "solid"
-    ),
-    name = NULL
+msoa_boundaries |>
+  select(area_id) |>
+  left_join(estimate_map_data, by = "area_id", relationship = "one-to-many") |>
+  ggplot() +
+  geom_sf(aes(fill = exp(value)), colour = "transparent") +
+  facet_wrap(vars(method), nrow = 1, labeller = method_labeller) +
+  scale_fill_viridis_c(
+    option = estimate_palette,
+    limits = truth_range,
+    oob = squish,
+    labels = minutes_label,
+    na.value = missing_fill,
+    name = "Minutes per week (geometric mean)",
+    guide = colourbar_guide
   ) +
   labs(
-    title = "Poststratification effect on estimates",
-    subtitle = paste0("Survey period: ",
-      period_labels[[as.character(selected_time_id)]]
-    ),
-    x = "Predicted frequent-cycling prevalence",
-    y = "Age band | sex | car access"
+    title = "True values and estimates",
+    subtitle = paste0("Survey period: ", period_labels[[as.character(selected_time_id)]]),
+    caption = "Grey: no direct estimate (no respondents)"
   ) +
-  theme_minimal(base_size = 13) +
-  theme(
-    plot.title = element_text(size = 18, face = "bold"),
-    plot.subtitle = element_text(size = 12, colour = "grey30"),
-    strip.text = element_text(face = "bold", size = 13),
-    panel.grid.minor = element_blank(),
-    panel.grid.major.y = element_blank(),
-    axis.text.y = element_text(
-      colour = "#41464D",
-      face = "bold",
-      size = 10.5
-    ),
-    axis.title = element_text(face = "bold"),
-    legend.position = "bottom",
-    legend.box = "horizontal"
-  )
+  map_panel_theme
 ```
 
-## Improvement in precision
-
-Interval width summarises the uncertainty attached to each estimate. For direct estimates, interval width is driven by the sampling variance within each MSOA-year cell. Model-based approaches produce 95% credible intervals that reflect posterior uncertainty. Overall, we see a massive improvement in precision when employing a model-based SAE approach.
-
 ```{r}
-#| label: diag-ci-map
+#| label: diag-error-maps
 #| echo: false
 #| fig-width: 18
-#| fig-height: 8
+#| fig-height: 7
 #| out-width: "100%"
 
-ci_map_data |>
+error_map_data <- evaluation |>
+  filter(time_id == selected_time_id) |>
+  mutate(percent_error = 100 * (exp(error) - 1))
+
+error_limit <- 50
+
+msoa_boundaries |>
+  select(area_id) |>
+  left_join(error_map_data, by = "area_id", relationship = "one-to-many") |>
   ggplot() +
-  geom_sf(aes(fill = ci_width), colour = "transparent") +
+  geom_sf(aes(fill = percent_error), colour = "transparent") +
   facet_wrap(vars(method), nrow = 1, labeller = method_labeller) +
-  ci_width_fill_scale(ci_width_colour_limits) +
+  scale_fill_gradient2(
+    low = underestimate_colour,
+    mid = "white",
+    high = overestimate_colour,
+    midpoint = 0,
+    limits = c(-error_limit, error_limit),
+    oob = squish,
+    labels = percent_label,
+    na.value = missing_fill,
+    name = "Error relative to the true value",
+    guide = colourbar_guide
+  ) +
   labs(
-    title = "95% CI width of estimated frequent-cycling prevalence",
+    title = "Where the estimates go wrong",
     subtitle = paste0(
       "Survey period: ",
-      period_labels[[as.character(selected_time_id)]]
+      period_labels[[as.character(selected_time_id)]],
+      "; errors beyond \u00b1", error_limit, "% shown at the ends of the scale"
     ),
-    caption = "Grey indicates zero or missing sampling variance",
+    caption = "Grey: no direct estimate (no respondents)"
   ) +
-  map_panel_theme +
-  theme(
-    plot.title = element_text(size = 18, face = "bold", hjust = 0.5),
-    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey30")
-  )
+  map_panel_theme
 ```
 
-```{r}
-#| label: diag-ci-density
-#| echo: false
-#| fig-width: 18
-#| fig-height: 4
-#| out-width: "100%"
+The direct estimates produce a speckled map in which neighbouring MSOAs can differ by more than 50% purely through sampling noise, so local hot spots and cold spots cannot be taken at face value. The model-based maps reproduce the broad urban--rural pattern of the truth. Their remaining errors are spatially smoother, and they tend to shrink extreme areas towards their neighbours and the national level.
 
-diagnostic_estimates |>
-  filter(!is.na(ci_width)) |>
-  ggplot(aes(x = ci_width)) +
-  geom_histogram(
-    bins = 32,
-    fill = "#3b7ea1",
-    colour = "white",
-    linewidth = 0.15,
-    boundary = 0
-  ) +
-  facet_wrap(vars(method), nrow = 1, labeller = method_labeller) +
-  coord_cartesian(xlim = ci_width_axis_limits) +
-  scale_x_continuous(labels = ci_width_label) +
-  labs(
-    x = "CI width",
-    y = "MSOA-year cells"
-  ) +
-  chart_theme +
-  theme(
-    strip.background = element_blank(),
-    strip.text = element_blank()
-  ) +
-  theme(legend.position = "none")
+## Ranking areas and measuring change
+
+Local estimates are often used to rank neighbourhoods, for example to target the 20% of MSOAs with the lowest active travel for investment. Within each wave, we therefore compare each method's ranking of MSOAs with the true ranking, using three measures averaged over the three waves:
+
+- **Rank correlation** (Spearman) between estimates and true values.
+- **Same quintile**: the percentage of MSOAs placed in their true quintile.
+- **Bottom 20% found**: the percentage of the truly lowest-quintile MSOAs that the method also places in its lowest quintile.
+
+Rankings for direct estimates are based on the MSOA-years that have an estimate.
+
+```{r}
+#| label: diag-ranking
+
+evaluation |>
+  filter(is.finite(estimate)) |>
+  group_by(method, time_id) |>
+  mutate(
+    true_quintile = ntile(true_mean_log, 5),
+    estimated_quintile = ntile(estimate, 5)
+  ) |>
+  summarise(
+    rank_correlation = cor(estimate, true_mean_log, method = "spearman"),
+    same_quintile = 100 * mean(true_quintile == estimated_quintile),
+    bottom_found = 100 * mean(estimated_quintile[true_quintile == 1] == 1),
+    .groups = "drop_last"
+  ) |>
+  summarise(
+    `Rank correlation` = round(mean(rank_correlation), 2),
+    `Same quintile (%)` = round(mean(same_quintile), 1),
+    `Bottom 20% found (%)` = round(mean(bottom_found), 1),
+    .groups = "drop"
+  ) |>
+  mutate(Method = unname(str_replace(method_labels[as.character(method)], "\n", " "))) |>
+  select(Method, everything(), -method)
 ```
 
-Narrower intervals can reflect improved precision, but they may also result from stronger smoothing and greater reliance on model-based estimates when local survey evidence is weak, as seen in the area-level model. In comparison, the marginally wider intervals from the unit-level models reflect their more fine-grained specification since here we are fitting the model over thousands of survey respondents.
-
-## Examining spatial and temporal effects
-
-Spatial and temporal random effects capture residual variation not explained by the fixed predictors. Their relative contribution can differ across SAE approaches because the models use the survey data in different ways.
-
-We compare the posterior variance of the total BYM2 area effect and the RW1 temporal effect, expressed as inverse precision, $1/\tau$. For RW1, it is the variance of the temporal effect across the three survey periods. For BYM2, this is the total residual area-effect variance, including structured (i.e., spatial variation explained by the neighbourhood structure) and unstructured components. Overall, the unit-level model has a larger spatial-effect variance (i.e., stronger spatial smoothing), although both models are provided with the same neighbourhood-based spatial weight matrix. Instead, the area-level model exhibits stronger temporal smoothing due to highly uneven estimates across years. 
+Analysts also ask where active travel is rising or falling. In this simulation, the true change between waves is the same in every MSOA: about 10% between 2020--2021 and 2024--2025 (0.10 on the log scale), with no local variation. A method that reports large local differences in change is therefore reporting noise. The table compares the average estimated change with the true change, and shows how much the estimated change varies across MSOAs (true value: zero).
 
 ```{r}
-#| label: diag-spatiotemporal-effects
+#| label: diag-change
+
+first_wave <- min(period_order)
+last_wave <- max(period_order)
+
+true_change <- truth |>
+  filter(time_id %in% c(first_wave, last_wave)) |>
+  select(area_id, time_id, true_mean_log) |>
+  pivot_wider(names_from = time_id, values_from = true_mean_log, names_prefix = "t") |>
+  summarise(change = mean(.data[[paste0("t", last_wave)]] - .data[[paste0("t", first_wave)]])) |>
+  pull(change)
+
+evaluation |>
+  filter(time_id %in% c(first_wave, last_wave)) |>
+  select(method, area_id, time_id, estimate) |>
+  pivot_wider(names_from = time_id, values_from = estimate, names_prefix = "t") |>
+  mutate(change = .data[[paste0("t", last_wave)]] - .data[[paste0("t", first_wave)]]) |>
+  group_by(method) |>
+  summarise(
+    `MSOAs` = sum(is.finite(change)),
+    `Mean change` = round(mean(change, na.rm = TRUE), 3),
+    `True change` = round(true_change, 3),
+    `SD of change across MSOAs` = round(sd(change, na.rm = TRUE), 3),
+    .groups = "drop"
+  ) |>
+  mutate(Method = unname(str_replace(method_labels[as.character(method)], "\n", " "))) |>
+  select(Method, everything(), -method)
+```
+
+The direct estimates suggest large local increases and decreases that do not exist. The area-level model reduces this spurious variation but does not remove it, because each estimate keeps part of the corresponding wave's direct estimate. The two unit-level models report the same change in every MSOA, because their temporal effect is shared by all areas and the population counts are fixed at their 2021 values. This is the right answer here, but by construction: these models cannot detect genuinely local change. Doing so would require a space--time interaction term, at the cost of a more complex model and a greater demand on sparse data.
+
+## Spatial and temporal effects
+
+The three model-based methods all include an RW1 temporal effect and a BYM2 area effect. Because we know how the data were generated, we can check whether these effects recover the true ones. In the simulation, log-minutes depend on a common effect for each wave, rising by 0.05 per wave, and on a time-invariant area effect that combines population density with a spatially structured random field.
+
+Posterior summaries in this section are computed from the 300 posterior draws exported by each workbook, and are therefore approximate.
+
+**Temporal effects.** Each model's RW1 effect is centred to sum to zero across the three waves, so we compare it with the true wave effects centred in the same way.
+
+```{r}
+#| label: diag-time-effects
 #| echo: false
-#| fig-width: 18
+#| fig-width: 14
 #| fig-height: 5
 #| out-width: "100%"
 
-effect_labels <- c(
-  "temporal" = "Temporal-effect\nvariance (RW1)",
-  "spatial" = "Area-effect\nvariance (BYM2)"
-)
-effect_axis_limit <- max(bym2_effect_summary$upper) * 1.18
-
-bym2_effect_summary |>
-  ggplot(aes(y = 0, colour = model)) +
-  geom_segment(
-    aes(x = lower, xend = upper, yend = 0),
-    linewidth = 1.8,
-    lineend = "round"
-  ) +
-  geom_point(aes(x = median), size = 4.8) +
-  geom_text(
-    aes(
-      x = median + 0.015 * effect_axis_limit,
-      label = interval_label
-    ),
-    hjust = 0,
-    nudge_y = 0.16,
-    colour = "#555B63",
-    size = 4,
-    show.legend = FALSE
-  ) +
-  facet_grid(
-    rows = vars(effect),
-    cols = vars(model),
-    labeller = labeller(effect = as_labeller(effect_labels)),
-    switch = "y"
-  ) +
-  scale_x_continuous(
-    limits = c(0, effect_axis_limit),
-    breaks = pretty_breaks(n = 5),
-    labels = label_number(accuracy = 0.1),
-    expand = expansion(mult = c(0, 0))
-  ) +
-  scale_y_continuous(limits = c(-0.5, 0.5), breaks = NULL) +
-  scale_colour_manual(values = effect_colours, guide = "none") +
-  coord_cartesian(clip = "off") +
-  labs(
-    title = "Variance of area and temporal random effects",
-    x = "Posterior variance",
-    y = NULL
-  ) +
-  theme_minimal(base_size = 13) +
-  theme(
-    plot.title = element_text(size = 18, face = "bold", hjust = 0.5),
-    axis.title.x = element_text(size = 12, face = "bold", margin = margin(t = 10)),
-    axis.text.x = element_text(size = 11, colour = "#555B63"),
-    axis.text.y = element_blank(),
-    axis.ticks.y = element_blank(),
-    panel.grid.minor = element_blank(),
-    panel.grid.major.y = element_blank(),
-    panel.spacing.x = grid::unit(1.1, "lines"),
-    panel.spacing.y = grid::unit(0.2, "lines"),
-    strip.background = element_blank(),
-    strip.placement = "outside",
-    strip.text.x = element_text(
-      colour = "#202124",
-      face = "bold",
-      size = 14,
-      margin = margin(b = 8)
-    ),
-    strip.text.y.left = element_text(
-      angle = 0,
-      colour = "#202124",
-      face = "bold",
-      size = 12,
-      hjust = 1,
-      margin = margin(r = 10)
-    ),
-    plot.margin = margin(8, 95, 8, 8)
+true_time <- true_parameters |>
+  filter(str_starts(parameter, "time_")) |>
+  transmute(
+    time_id = as.integer(str_remove(parameter, "time_")),
+    true_effect = value - mean(value)
   )
+
+time_effects <- imap_dfr(draw_bundles, \(bundle, method_name) {
+  if (is.null(bundle$time) || nrow(bundle$time) == 0) return(NULL)
+  tibble(
+    method = method_name,
+    time_inla_id = as.integer(rownames(bundle$time)),
+    median = apply(bundle$time, 1, median),
+    lower = apply(bundle$time, 1, quantile, probs = 0.025),
+    upper = apply(bundle$time, 1, quantile, probs = 0.975)
+  ) |>
+    left_join(bundle$time_index, by = "time_inla_id")
+}) |>
+  left_join(true_time, by = "time_id") |>
+  mutate(method = factor(method, levels = model_levels))
+
+time_effects |>
+  ggplot(aes(x = factor(time_id), colour = method)) +
+  geom_point(
+    aes(y = true_effect, shape = "True value"),
+    colour = "black",
+    size = 5
+  ) +
+  geom_pointrange(
+    aes(y = median, ymin = lower, ymax = upper),
+    position = position_dodge(width = 0.5),
+    linewidth = 1,
+    size = 0.6
+  ) +
+  scale_x_discrete(labels = period_labels) +
+  scale_colour_manual(values = method_colours, labels = method_labels, name = NULL) +
+  scale_shape_manual(values = c("True value" = 4), name = NULL) +
+  labs(
+    title = "Estimated and true temporal effects",
+    subtitle = "Posterior medians and 95% credible intervals; log-minutes scale",
+    x = "Survey period",
+    y = "Temporal effect"
+  ) +
+  chart_theme
 ```
 
-To examine the area effects in more detail, we distinguish between the structured and unstructured components of the BYM2 model suing the mixing parameter, $\phi$, i.e., the proportion of residual area-effect variance assigned to the spatially structured component. The closer to zero the greater the unstructured, area-specific effects not explainable by neighbouring areas.
+All three models recover the direction and approximate size of the common trend. The intervals are wide relative to the effects, which is expected with only three survey periods.
 
-The area-level model has a lower median $\phi$ than the unit-level model. This indicates that residual area variation is more strongly unstructured in the area-level model, whereas the unit-level model identifies a stronger adjacency-based spatial pattern. This difference is consistent with sparse and unstable direct estimates providing limited information for identifying a coherent spatial pattern.
+**Area effects.** For each MSOA, we compare the posterior mean of the estimated area effect with its true value. The unit-level models include only individual characteristics as predictors, so their area effect estimates the true place effect directly. The area-level model is different by design: its selected specification includes population density as an area-level predictor, so its area effect is what remains *after* density. It also absorbs any error in the direct estimates that their sampling variances do not account for. It is therefore not expected to match the true area effect closely.
 
 ```{r}
-#| label: diag-area-effect-map
+#| label: diag-area-effects
 #| echo: false
-#| fig-width: 14
-#| fig-height: 10
+#| fig-width: 16
+#| fig-height: 6
 #| out-width: "100%"
 
-make_iid_map <- function(model_name, scale_limit) {
-  map_data <- msoa_boundaries |>
-    select(area_id) |>
-    left_join(
-      iid_effects |>
-        filter(model == model_name),
-      by = "area_id"
-    )
+true_area <- truth |>
+  distinct(area_id, true_area_effect)
 
-  effect_limits <- c(-scale_limit, scale_limit)
+area_effects <- imap_dfr(draw_bundles, \(bundle, method_name) {
+  tibble(
+    method = method_name,
+    area_inla_id = as.integer(rownames(bundle$area)),
+    estimated_effect = rowMeans(bundle$area)
+  ) |>
+    left_join(bundle$area_index, by = "area_inla_id") |>
+    mutate(estimated_effect = estimated_effect - mean(estimated_effect))
+}) |>
+  left_join(true_area, by = "area_id") |>
+  mutate(
+    true_area_effect = true_area_effect - mean(true_area_effect),
+    method = factor(method, levels = model_levels)
+  )
 
-  ggplot(map_data) +
-    geom_sf(aes(fill = effect), colour = "transparent") +
-    scale_fill_gradient2(
-      low = underestimate_colour,
-      mid = "white",
-      high = overestimate_colour,
-      midpoint = 0,
-      limits = effect_limits,
-      breaks = c(effect_limits[1], 0, effect_limits[2]),
-      labels = label_number(accuracy = 0.01),
-      oob = squish,
-      na.value = missing_fill,
-      name = "Residual area effect (pp)",
-      guide = colourbar_guide
-    ) +
-    coord_sf(datum = NA, expand = FALSE) +
-    labs(title = model_name) +
-    map_panel_theme
-}
+area_effect_labels <- area_effects |>
+  group_by(method) |>
+  summarise(
+    label = sprintf("r = %.2f", cor(estimated_effect, true_area_effect)),
+    .groups = "drop"
+  )
 
-area_iid_map <- make_iid_map("Area-level SAE", 0.5)
-unit_iid_map <- make_iid_map("Unit-level SAE", 0.05)
-
-phi_colour <- "#2F6F9F"
-
-phi_panel <- ggplot(
-  bym2_phi_summary,
-  aes(y = model)
-) +
-  geom_segment(
-    aes(x = lower, xend = upper, yend = model),
-    colour = phi_colour,
-    linewidth = 1.8,
-    lineend = "round"
-  ) +
-  geom_point(aes(x = median), colour = phi_colour, size = 4.8) +
+area_effects |>
+  ggplot(aes(true_area_effect, estimated_effect)) +
+  geom_abline(linetype = "dashed", colour = "grey40") +
+  geom_hline(yintercept = 0, colour = "grey85") +
+  geom_point(aes(colour = method), alpha = 0.5, size = 1.4, show.legend = FALSE) +
   geom_text(
-    aes(x = upper + 0.025, label = interval_label),
-    hjust = 0,
-    colour = "#555B63",
-    size = 4,
-    show.legend = FALSE
+    data = area_effect_labels,
+    aes(x = -Inf, y = Inf, label = label),
+    hjust = -0.2,
+    vjust = 1.5,
+    size = 5,
+    colour = "grey20"
   ) +
-  scale_x_continuous(
-    limits = c(0, 1.12),
-    breaks = seq(0, 1, by = 0.25),
-    labels = label_number(accuracy = 0.25),
-    expand = expansion(mult = c(0, 0))
-  ) +
-  coord_cartesian(clip = "off") +
+  facet_wrap(vars(method), nrow = 1, labeller = method_labeller) +
+  scale_colour_manual(values = method_colours) +
+  coord_equal() +
   labs(
-    title = "BYM2 \u03C6",
-    x = "Share of residual spatial variance assigned to the structured component",
-    y = NULL
+    title = "Estimated and true area effects",
+    subtitle = "Posterior means, centred; log-minutes scale; dashed line: exact recovery",
+    x = "True area effect",
+    y = "Estimated area effect"
   ) +
-  theme_minimal(base_size = 13) +
-  theme(
-    plot.title = element_text(size = 14, face = "bold", hjust = 0.5),
-    axis.title.x = element_text(size = 12, face = "bold", margin = margin(t = 9)),
-    axis.text = element_text(size = 11, colour = "#555B63"),
-    axis.text.y = element_text(size = 12, face = "bold", colour = "#202124"),
-    axis.ticks.y = element_blank(),
-    panel.grid.minor = element_blank(),
-    panel.grid.major.y = element_blank(),
-    plot.margin = margin(8, 95, 8, 8)
-  )
-
-((area_iid_map | unit_iid_map) / phi_panel) +
-  plot_layout(heights = c(4.2, 1.5)) +
-  plot_annotation(
-    title = "Unstructured residual area effects",
-    subtitle = "Converted to response scale (pp); all survey periods",
-    theme = annotation_theme
-  )
+  chart_theme
 ```
 
-Overall, these results suggest that the area-level model gains little from including a spatial neighbourhood matrix, compared with the unit-level model. In practice, this means that although the research question may suggest spatial dependence and motivate spatial smoothing in SAE, this structure does not always add useful information. In such cases, an independent, unstructured area random effect may be sufficient.
+The table summarises the variance components on the same scale. *Area SD* is the posterior median of the BYM2 standard deviation, $1/\sqrt{\tau}$, compared with the standard deviation of the true area effects across MSOAs. The BYM2 mixing parameter $\phi$ is the share of the area-effect variance that is spatially structured, that is, shared with neighbouring MSOAs.
+
+```{r}
+#| label: diag-variance-components
+
+hyper_summary <- function(draws, pattern, transform = identity) {
+  row <- grep(pattern, rownames(draws), value = TRUE)
+  if (length(row) != 1) return(NA_character_)
+  values <- transform(as.numeric(draws[row, ]))
+  sprintf(
+    "%.2f [%.2f, %.2f]",
+    median(values),
+    quantile(values, 0.025),
+    quantile(values, 0.975)
+  )
+}
+precision_to_sd <- \(precision) 1 / sqrt(precision)
+
+imap_dfr(draw_bundles, \(bundle, method_name) {
+  tibble(
+    Method = unname(str_replace(method_labels[[method_name]], "\n", " ")),
+    `Area SD` = hyper_summary(
+      bundle$hyperparameters, "^Precision for area_inla_id$", precision_to_sd
+    ),
+    `True area SD` = sprintf("%.2f", sd(true_area$true_area_effect)),
+    `Temporal SD` = hyper_summary(
+      bundle$hyperparameters, "^Precision for time_inla_id$", precision_to_sd
+    ),
+    phi = hyper_summary(bundle$hyperparameters, "^Phi for area_inla_id$")
+  )
+})
+```
+
+Three points stand out:
+
+- **The unit-level models recover the true place effects well.** Their estimated area effects correlate strongly with the true ones and their area SD is close to the true value. Because they adjust for who lives in each MSOA, what remains is a genuine place effect, and BYM2 can borrow strength from neighbours to estimate it, even where few people were surveyed.
+- **The area-level model's area effect measures something else.** Population density already explains part of the true place effect, while the area effect also absorbs errors in the direct estimates beyond their stated sampling variances, including the composition mismatch described above. Its relationship with the true area effects is therefore weaker, and its SD need not match the true value. This is not a failure of the model, but it shows that random effects must be interpreted in the light of the predictors and the data that enter the model.
+- **Most of the area variation is spatially structured.** A high $\phi$ means that the remaining place effect is shared with neighbouring MSOAs, which is the situation in which a spatial model such as BYM2 improves on independent area effects. The simulation was built this way, so the models are recovering a real feature of the data. With real survey data, $\phi$ should be checked rather than assumed: if it is close to zero, independent area effects may be enough.
+
+## Summary
+
+The comparison with the true values gives a consistent picture. Direct estimates are far too variable at this geography for mapping, ranking or measuring local change, and they do not reflect each MSOA's population mix. All three model-based methods reduce the error substantially, above all in sparsely sampled MSOAs, and produce estimates for MSOAs with no respondents. The area-level model is the least demanding, but it inherits the weaknesses of the direct estimates it smooths. The unit-level methods do best, because they model the characteristics of individuals and then reweight them to each MSOA's population; poststratification, which uses the full joint composition rather than averages, removes most of the remaining bias. The methods that achieve this also need the most auxiliary data, which is the main practical trade-off when choosing between them.

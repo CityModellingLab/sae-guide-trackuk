@@ -40,8 +40,8 @@ spatial_graph <- file.path(base_path, "clean", "msoa_queen.adj")
 #| label: mrp-plot-config
 #| echo: false
 missing_fill <- "grey85"
-share_label <- label_percent(accuracy = 0.1)
-pp_label <- label_number(accuracy = 0.1, scale = 100, suffix = " pp")
+minutes_label <- label_number(accuracy = 1)
+minutes_ci_label <- label_number(accuracy = 1, suffix = " min")
 map_text_theme <- theme(
   plot.title.position = "plot",
   plot.title = element_text(size = 12, face = "bold", hjust = 0.5),
@@ -73,17 +73,19 @@ chart_text_theme <- theme(
 )
 ```
 
-When detailed population counts are available for combinations of predictors used in a unit-level SAE model, poststratification can provide a fuller representation of the target population. It combines a model fitted to survey microdata with a poststratification table, then aggregates predictions across population cells using their population counts. This is the core principle of what is commonly known Multilevel Regression with Poststratification (MRP).
+When detailed population counts are available for combinations of predictors used in a unit-level SAE model, poststratification can provide a fuller representation of the target population. It combines a model fitted to survey microdata with a poststratification table, then aggregates predictions across population cells using their population counts. This is the core principle of what is commonly known as Multilevel Regression with Poststratification (MRP).
 
 ## Estimation approach {.unnumbered}
 
 {{< include assets/target-estimand.qmd >}}
 
-For this estimand, we model the binary frequent-cycling indicator, `freq_cyclist`, using `age_band`, `sex`, `caraccess`, and spatial and temporal random effects in a generalised linear mixed model. We predict the outcome for every `age_band` × `sex` × `caraccess` cell, then aggregate these predictions to *MSOA-year* estimates using the corresponding population counts. Repeating this aggregation across posterior draws propagates uncertainty into the estimates.
+For this estimand, we model each respondent's log weekly minutes of active travel using `age_band`, `sex`, `caraccess`, and spatial and temporal random effects in a Gaussian multilevel model. We predict the mean log-minutes for every `age_band` × `sex` × `caraccess` cell, then aggregate these predictions to *MSOA-year* estimates using the corresponding population counts. Because the model is linear on the log scale, the population-weighted average of the cell predictions is exactly the area mean of log-minutes, our target. Repeating this aggregation across posterior draws propagates uncertainty into the estimates.
+
+Compared with the unit-level model with area summaries, the poststratification table brings two gains. Age enters as five bands, so the model does not assume that active travel changes by the same percentage with every year of age. And each MSOA's estimate reflects the joint age--sex--car-access composition of its population, not only its average age, female share and car-access share.
 
 The poststratification table is derived from the most recent UK census, giving the 2021 population count for each `age_band` × `sex` × `caraccess` cell within each MSOA. The model can estimate different outcomes for the 2023 and 2025 survey waves through its temporal and spatial effects, but the poststratification weights remain fixed at their 2021 values. This assumes that local age, sex, and car-access composition does not drastically change across survey years, or $N_{jtc} = N_{jc,2021}$.
 
-The unit-level models do not incorporate survey weights in the likelihood. This relies on the assumption that, after conditioning on the fixed and random effects, survey inclusion is independent of frequent cycling.
+The unit-level models do not incorporate survey weights in the likelihood. This relies on the assumption that, after conditioning on the fixed and random effects, survey inclusion is independent of active travel.
 
 ## Prepare modelling and poststratification data
 
@@ -120,7 +122,7 @@ head(poststrat_data)
 ```{r}
 #| label: mrp-load-survey
 survey_microdata <- read_csv(
-  file.path(base_path, "clean", "surveyind_freqcyc.csv"),
+  file.path(base_path, "clean", "data_active_travel.csv"),
   show_col_types = FALSE
 )
 
@@ -137,8 +139,8 @@ survey_microdata_recoded <- survey_microdata |>
   )
 
 model_data <- survey_microdata_recoded |>
-  select(unit_id, area_id, time_id, freq_cyclist, age_band, sex, caraccess) |>
-  drop_na(freq_cyclist, age_band, sex, caraccess)
+  select(unit_id, area_id, time_id, log_active_minutes, age_band, sex, caraccess) |>
+  drop_na(log_active_minutes, age_band, sex, caraccess)
 
 head(model_data)
 ```
@@ -154,6 +156,8 @@ area_index <- domain_frame |>
 time_index <- domain_frame |>
   distinct(time_id, time_inla_id)
 
+n_areas <- nrow(area_index)
+
 model_data <- model_data |>
   left_join(area_index, by = "area_id") |>
   left_join(time_index, by = "time_id") |>
@@ -167,7 +171,163 @@ poststrat_data <- poststrat_data |>
 
 ## Fit and evaluate models
 
-We fit binomial unit-level models to the survey microdata, then use them to predict area-time means. We specify three unit-level models to evaluate at the next step:
+We fit Gaussian unit-level models to the respondents' log-minutes, then use them to predict cell means for poststratification. As in the previous workbooks, we build the analysis in two steps: first, we fit each survey year separately; then we pool the three years in a spatio-temporal model and add the predictors in stages.
+
+The random-effect variances are given the same penalised-complexity (PC) priors as in the other workbooks: for every effect, the probability that its standard deviation exceeds 0.5 on the log-minutes scale is set to 0.01, and the BYM2 mixing parameter has the standard prior $P(\phi < 0.5) = 2/3$. All models are fitted with the same helper function, which takes a model formula and the data to fit it to.
+
+```{r}
+#| label: mrp-fit-function
+#| code-fold: false
+
+# Penalised-complexity (PC) priors for the random effects:
+# P(SD > 0.5) = 0.01 on the log-minutes scale, and P(phi < 0.5) = 2/3 for BYM2
+prior_prec <- list(prec = list(prior = "pc.prec", param = c(0.5, 0.01)))
+prior_bym2 <- list(
+  prec = list(prior = "pc.prec", param = c(0.5, 0.01)),
+  phi = list(prior = "pc", param = c(0.5, 2 / 3))
+)
+
+fit_mrp_model <- function(formula, data = model_data) {
+  inla(
+    formula = formula,
+    family = "gaussian",
+    data = data,
+    control.compute = list(waic = TRUE, config = TRUE)
+  )
+}
+```
+
+**Step 1: Spatial structure, one year at a time.** For each survey year, we fit the model with age band, sex and car access and an MSOA random effect, specified either as unstructured (`iid`) or spatially structured (`bym2`). As in the unit-level workbook, the `iid` effect is given the full list of `r n_areas` MSOAs (`values = seq_len(n_areas)`), so that MSOAs without respondents in a given year still receive an effect.
+
+```{r}
+#| label: mrp-yearly-fit
+#| code-fold: false
+
+yearly_formulas <- list(
+  iid = log_active_minutes ~ age_band + sex + caraccess +
+    f(area_inla_id, model = "iid", values = seq_len(n_areas), hyper = prior_prec),
+  bym2 = log_active_minutes ~ age_band + sex + caraccess +
+    f(area_inla_id, model = "bym2", graph = spatial_graph, scale.model = TRUE,
+      hyper = prior_bym2)
+)
+
+wave_years <- sort(unique(model_data$time_id))
+
+yearly_fits <- expand_grid(
+  time_id = wave_years,
+  spatial = names(yearly_formulas)
+) |>
+  mutate(
+    fit = map2(
+      time_id, spatial,
+      \(yr, sp) fit_mrp_model(
+        yearly_formulas[[sp]],
+        data = filter(model_data, time_id == yr)
+      )
+    )
+  )
+```
+
+For each year and model, we report WAIC, the standard deviation of the MSOA effect (between-area variation) and of the residual (between-person variation within an MSOA), both on the log scale, and, for `bym2`, the posterior median of `phi`.
+
+```{r}
+#| label: mrp-yearly-compare
+
+get_hyper <- function(fit, pattern) {
+  hyper <- fit$summary.hyperpar
+  row <- str_detect(rownames(hyper), pattern)
+  if (any(row)) hyper[row, "0.5quant"] else NA_real_
+}
+
+yearly_summary <- yearly_fits |>
+  transmute(
+    Wave = time_id,
+    Model = spatial,
+    WAIC = map_dbl(fit, \(f) f$waic$waic),
+    `Area SD` = map_dbl(fit, \(f) 1 / sqrt(get_hyper(f, "Precision for area_inla_id"))),
+    `Individual SD` = map_dbl(fit, \(f) 1 / sqrt(get_hyper(f, "Gaussian"))),
+    phi = map_dbl(fit, \(f) get_hyper(f, "Phi"))
+  ) |>
+  mutate(across(where(is.double) & !Wave, ~ round(.x, 3)))
+
+yearly_summary
+```
+
+The maps below show the poststratified estimates from each yearly model, obtained by predicting every population cell with the posterior means of the fixed and area effects and averaging the cells by their population counts.
+
+```{r}
+#| label: mrp-yearly-map
+#| echo: false
+#| fig-width: 16
+#| fig-height: 16
+#| out-width: "100%"
+
+yearly_point_estimates <- function(fit, yr) {
+  cells <- filter(poststrat_data, time_id == yr)
+  cell_matrix <- model.matrix(~ age_band + sex + caraccess, cells)
+  beta <- fit$summary.fixed[colnames(cell_matrix), "mean"]
+  # For bym2 the first n rows are the combined area effect
+  area_effect <- fit$summary.random$area_inla_id$mean[seq_len(n_areas)]
+  cells |>
+    mutate(cell_prediction = as.numeric(cell_matrix %*% beta) +
+      area_effect[area_inla_id]) |>
+    summarise(
+      log_minutes = sum(cell_prediction * pop_count) / sum(pop_count),
+      .by = area_id
+    ) |>
+    transmute(area_id, minutes = exp(log_minutes))
+}
+
+yearly_estimates <- yearly_fits |>
+  mutate(estimates = map2(fit, time_id, yearly_point_estimates)) |>
+  select(time_id, spatial, estimates) |>
+  unnest(estimates)
+
+yearly_limits <- range(yearly_estimates$minutes, na.rm = TRUE)
+
+plot_yearly_estimate <- function(model_name, wave) {
+  msoa_boundaries |>
+    left_join(
+      filter(yearly_estimates, spatial == model_name, time_id == wave),
+      by = "area_id"
+    ) |>
+    ggplot() +
+    geom_sf(aes(fill = minutes), colour = "transparent") +
+    scale_fill_viridis_c(
+      option = "magma",
+      limits = yearly_limits,
+      labels = minutes_label,
+      na.value = missing_fill,
+      name = "Minutes\nper week"
+    ) +
+    theme_void() +
+    map_text_theme
+}
+
+yearly_rows <- c(iid = "iid", bym2 = "bym2")
+
+yearly_maps <- list()
+for (r in seq_along(yearly_rows)) {
+  for (w in seq_along(wave_years)) {
+    p <- plot_yearly_estimate(yearly_rows[[r]], wave_years[w])
+    if (r == 1) p <- p + ggtitle(wave_years[w])
+    if (w == 1) p <- p + ylab(names(yearly_rows)[r])
+    if (w < length(wave_years)) p <- p + theme(legend.position = "none")
+    yearly_maps <- c(yearly_maps, list(p))
+  }
+}
+
+wrap_plots(yearly_maps, ncol = length(wave_years)) +
+  plot_annotation(
+    title = "MRP iid and bym2 estimates by wave",
+    subtitle = "Each wave fitted on its own, with age band, sex and car access",
+    theme = map_annotation_theme
+  )
+```
+
+As in the unit-level workbook, most of the variation in active travel lies between individuals rather than between MSOAs, and the remaining area differences are spatially structured: `bym2` is preferred to `iid` by WAIC, and `phi` indicates that a large share of the area effect is shared with neighbouring MSOAs.
+
+**Step 2: Spatio-temporal models with predictors.** We now pool the three waves, adding a temporal RW1 effect to the BYM2 spatial effect, and add the predictors in stages:
 
 | Model | Name | Specification |
 |---|---|---|
@@ -179,18 +339,20 @@ We fit binomial unit-level models to the survey microdata, then use them to pred
 #| label: mrp-specs
 #| code-fold: false
 
-m1_formula <- freq_cyclist ~
+m1_formula <- log_active_minutes ~
   1 +
   f(
-    time_inla_id, 
-    model = "rw1", 
-    scale.model = TRUE
+    time_inla_id,
+    model = "rw1",
+    scale.model = TRUE,
+    hyper = prior_prec
     ) +
   f(
     area_inla_id,
     model = "bym2",
     graph = spatial_graph,
-    scale.model = TRUE
+    scale.model = TRUE,
+    hyper = prior_bym2
   )
 
 m2_formula <- update(m1_formula, . ~ . +
@@ -198,7 +360,7 @@ m2_formula <- update(m1_formula, . ~ . +
   sex
 )
 
-m3_formula <- update(m2_formula, . ~ . + 
+m3_formula <- update(m2_formula, . ~ . +
   caraccess
 )
 
@@ -207,25 +369,23 @@ model_formulas <- list(
   "M2 +Demographic" = m2_formula,
   "M3 +CarAccess" = m3_formula
 )
+
+# Fixed-effect part of each model, used to predict the poststratification cells
+fixed_formulas <- list(
+  "M1 +TempSpatial" = ~ 1,
+  "M2 +Demographic" = ~ age_band + sex,
+  "M3 +CarAccess" = ~ age_band + sex + caraccess
+)
 ```
 
 ```{r}
 #| label: mrp-fit
 #| code-fold: false
 
-fit_mrp_model <- function(formula) {
-  inla(
-    formula = formula,
-    family = "binomial",
-    data = model_data,
-    control.compute = list(waic = TRUE, config = TRUE)
-  )
-}
-
 mrp_fits <- lapply(model_formulas, fit_mrp_model)
 ```
 
-Model fit is compared with `WAIC` as an initial check. The fixed-effect table reports the selected model's predictor terms and gives a directional check on whether the modelled relationships align with expected cycling patterns.
+Model fit is compared with `WAIC` as an initial check. The fixed-effect table reports the selected model's predictor terms and gives a directional check on whether the modelled relationships align with expected active travel patterns.
 
 ```{r}
 #| label: mrp-waic
@@ -250,7 +410,7 @@ mrp_best_model <- model_waic |>
 mrp_final_fit <- mrp_fits[[mrp_best_model]]
 cat("Best fitted model spec: ", mrp_best_model)
 ```
-The fitted model summary reports the estimated coefficients and their uncertainty intervals.
+The fitted model summary reports the estimated coefficients and their uncertainty intervals. Because the outcome is on the log scale, a coefficient $\beta$ corresponds to a $100 \times (e^{\beta} - 1)\%$ difference in minutes per week, relative to the reference category: adults aged 16--24 for `age_band`, men for `sex`, and adults without a car for `caraccess`.
 
 ```{r}
 #| label: mrp-fixed
@@ -262,13 +422,90 @@ mrp_final_fit$summary.fixed |>
     term,
     mean,
     lower = `0.025quant`,
-    upper = `0.975quant`
+    upper = `0.975quant`,
+    `% difference` = round(100 * (exp(mean) - 1), 1)
+  )
+```
+
+Car access and older age have the largest associations: adults in households with a car report substantially less active travel than those without one, and so do adults aged 65 and over compared with those aged 16--24. The age bands also show that the decline with age is not linear: active travel falls steadily from the youngest band to the 50--64 band, then drops sharply at 65 and over. This is the pattern that a single linear age term in the unit-level model with area summaries cannot capture.
+
+As in the unit-level workbook, we summarise the variance components as standard deviations on the log-minutes scale, $1/\sqrt{\tau}$, together with the BYM2 mixing parameter `phi`, using posterior medians and 95% credible intervals.
+
+```{r}
+#| label: mrp-hyperparameters
+#| code-fold: true
+
+hyperparameter_labels <- c(
+  "Precision for the Gaussian observations" = "Individual SD",
+  "Precision for time_inla_id" = "Temporal SD",
+  "Precision for area_inla_id" = "Spatial SD",
+  "Phi for area_inla_id" = "Spatial mixing (phi)"
+)
+
+# Precisions are converted to standard deviations, SD = 1 / sqrt(tau).
+# The transformation is monotone (and decreasing), so the posterior median
+# and the 95% interval convert exactly: the upper SD limit comes from the
+# lower precision quantile. Posterior means do not convert, and for skewed
+# posteriors they can even fall outside the interval, so we use medians.
+mrp_hyperparameters <- map_dfr(
+  mrp_fits,
+  \(fit) as_tibble(fit$summary.hyperpar, rownames = "parameter"),
+  .id = "model"
+) |>
+  filter(parameter %in% names(hyperparameter_labels)) |>
+  mutate(is_precision = str_starts(parameter, "Precision")) |>
+  transmute(
+    model = factor(model, levels = rev(names(model_formulas))),
+    parameter = factor(
+      hyperparameter_labels[parameter],
+      levels = unname(hyperparameter_labels)
+    ),
+    median = if_else(is_precision, 1 / sqrt(`0.5quant`), `0.5quant`),
+    lower = if_else(is_precision, 1 / sqrt(`0.975quant`), `0.025quant`),
+    upper = if_else(is_precision, 1 / sqrt(`0.025quant`), `0.975quant`)
+  )
+
+mrp_hyperparameters |>
+  mutate(across(c(median, lower, upper), \(x) round(x, 3)))
+```
+
+```{r}
+#| label: mrp-hyperparameters-plot
+#| echo: false
+#| fig-width: 14
+#| fig-height: 4.5
+#| out-width: "100%"
+
+ggplot(
+  mrp_hyperparameters,
+  aes(y = model, x = median)
+) +
+  geom_segment(
+    aes(x = lower, xend = upper, yend = model),
+    linewidth = 0.9,
+    colour = "#1f4e5f"
+  ) +
+  geom_point(size = 2.8, colour = "#d95f02") +
+  facet_wrap(vars(parameter), scales = "free_x", nrow = 1) +
+  labs(
+    title = "Hyperparameters by model specification",
+    subtitle = "Posterior medians and 95% credible intervals; standard deviations on the log-minutes scale",
+    x = NULL,
+    y = NULL
+  ) +
+  theme_minimal(base_size = 12) +
+  chart_text_theme +
+  theme(
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank(),
+    strip.text = element_text(hjust = 0),
+    axis.text.y = element_text(colour = "grey20")
   )
 ```
 
 ## Poststratification with posterior draws
 
-As before, posterior draws from the selected `R-INLA` fit produce MSOA-year estimates. Each draw provides fixed effects, spatial area effects, and temporal effects. The fitted model is evaluated over every `age_band` x `sex` x `caraccess` population cell, transformed to the response scale, weighted by `pop_count`, and summarised as MSOA-year draws.
+As before, posterior draws from the selected `R-INLA` fit produce MSOA-year estimates. Each draw provides fixed effects, spatial area effects, and temporal effects. The fitted model is evaluated over every `age_band` x `sex` x `caraccess` population cell, weighted by `pop_count`, and summarised as MSOA-year draws. All calculations stay on the log-minutes scale until the final summary.
 
 ::: {.callout-note title="Why poststratification?"}
 The unit-level model is fitted to survey microdata, but the survey sample may not match the target population composition (see below figure). Poststratification partially adjusts this by predicting the outcome for known population groups and weighting those predictions by the corresponding population counts. This helps align the estimates with the population structure (but only for the variables included in the poststratification table).
@@ -352,7 +589,7 @@ posterior_draws <- inla.posterior.sample(
 )
 ```
 
-Each posterior draw is evaluated over every poststratification cell. 
+Each posterior draw is evaluated over every poststratification cell.
 
 ```{r}
 #| label: mrp-predict
@@ -372,7 +609,7 @@ predict_from_draws <- function(posterior_draws, prediction_data, fixed_term_form
     fixed_term_formula,
     prediction_data
   )
-  
+
   # Extract draws of fixed and spatial/temporal effect from posteriors
   fixed_terms <- colnames(prediction_matrix)
   area_ids <- sort(unique(prediction_data$area_inla_id))
@@ -382,21 +619,19 @@ predict_from_draws <- function(posterior_draws, prediction_data, fixed_term_form
   area_draws <- extract_draws(posterior_draws,paste0("area_inla_id:", area_ids))
   time_draws <- extract_draws(posterior_draws,paste0("time_inla_id:", time_ids))
 
-  # Calculate the linear predictor and convert to probabilities
-  linear_predictor <- prediction_matrix %*% fixed_draws +
+  # Calculate the linear predictor (log-minutes; identity link)
+  prediction_matrix %*% fixed_draws +
     area_draws[match(prediction_data$area_inla_id, area_ids), ] +
     time_draws[match(prediction_data$time_inla_id, time_ids), ]
-
-  plogis(linear_predictor)
 }
 
 cell_draws <- predict_from_draws(
   posterior_draws,
   poststrat_data,
-  ~ age_band + sex + caraccess
+  fixed_formulas[[mrp_best_model]]
 )
 ```
-The cell predictions are then 'poststratified'`, i.e., weighted by population count and aggregated within each MSOA-year. 
+The cell predictions are then 'poststratified', i.e., weighted by population count and averaged within each MSOA-year. Because the cells are predicted on the log scale, the result is the area mean of log-minutes.
 ```{r}
 #| label: mrp-poststrat
 #| code-fold: false
@@ -416,7 +651,7 @@ prediction_draws <- poststratify(
 )
 ```
 
-The matrix `prediction_draws` now has one MSOA-year estimate per row and one posterior draw per column. Posterior means, variances, and 95% credible intervals are computed directly from this draw matrix.
+The matrix `prediction_draws` now has one MSOA-year estimate per row and one posterior draw per column, on the log-minutes scale. Posterior means, variances, and 95% credible intervals are computed directly from this draw matrix. For reporting, the estimates and interval limits are exponentiated to give geometric means in minutes per week.
 
 ```{r}
 #| label: mrp-results
@@ -433,6 +668,7 @@ final_mrp_results <- tibble(
   ) |>
   bind_cols(
     tibble(
+      # log scale: comparable across methods and with the direct estimates
       mrp_estimate = rowMeans(prediction_draws),
       mrp_variance = apply(prediction_draws, 1, var),
       mrp_lower = apply(prediction_draws, 1, quantile, probs = 0.025, names = FALSE),
@@ -440,7 +676,12 @@ final_mrp_results <- tibble(
     )
   ) |>
   mutate(
-    mrp_ci_width = mrp_upper - mrp_lower
+    mrp_ci_width = mrp_upper - mrp_lower,
+    # minutes per week (geometric mean): for reporting and maps
+    mrp_minutes = exp(apply(prediction_draws, 1, median)),
+    mrp_lower_minutes = exp(mrp_lower),
+    mrp_upper_minutes = exp(mrp_upper),
+    mrp_ci_width_minutes = mrp_upper_minutes - mrp_lower_minutes
   )
 
 head(final_mrp_results)
@@ -455,21 +696,21 @@ head(final_mrp_results)
 
 final_mrp_map_data <- msoa_boundaries |>
   left_join(final_mrp_results, by = "area_id")
-mrp_estimate_limits <- range(final_mrp_results$mrp_estimate, na.rm = TRUE)
-mrp_ci_width_limits <- c(0, max(final_mrp_results$mrp_ci_width, na.rm = TRUE))
+mrp_estimate_limits <- range(final_mrp_results$mrp_minutes, na.rm = TRUE)
+mrp_ci_width_limits <- c(0, max(final_mrp_results$mrp_ci_width_minutes, na.rm = TRUE))
 mrp_wave_years <- sort(unique(final_mrp_results$time_id))
 
 plot_mrp_estimate <- function(wave) {
   final_mrp_map_data |>
     filter(time_id == wave) |>
     ggplot() +
-    geom_sf(aes(fill = mrp_estimate), colour = "transparent") +
+    geom_sf(aes(fill = mrp_minutes), colour = "transparent") +
     scale_fill_viridis_c(
       option = "magma",
       limits = mrp_estimate_limits,
-      labels = share_label,
+      labels = minutes_label,
       na.value = missing_fill,
-      name = "Share"
+      name = "Minutes\nper week"
     ) +
     ggtitle(wave) +
     theme_void() +
@@ -480,12 +721,12 @@ plot_mrp_ci_width <- function(wave) {
   final_mrp_map_data |>
     filter(time_id == wave) |>
     ggplot() +
-    geom_sf(aes(fill = mrp_ci_width), colour = "transparent") +
+    geom_sf(aes(fill = mrp_ci_width_minutes), colour = "transparent") +
     scale_fill_distiller(
       palette = "Oranges",
       direction = 1,
       limits = mrp_ci_width_limits,
-      labels = pp_label,
+      labels = minutes_ci_label,
       na.value = missing_fill,
       name = "95% CI width"
     ) +
@@ -509,8 +750,8 @@ for (i in seq_len(length(mrp_wave_years) - 1)) {
 
 wrap_plots(c(estimate_maps, uncertainty_maps), ncol = length(mrp_wave_years)) +
   plot_annotation(
-    title = "Share of adults who cycle for transport frequently",
-    subtitle = "Selected model and 95% credible interval width",
+    title = "Weekly minutes of active travel (geometric mean)",
+    subtitle = paste0("Selected model (", mrp_best_model, ") and 95% CI width"),
     theme = map_annotation_theme
   )
 ```
@@ -552,9 +793,9 @@ saveRDS(
     area_index = area_index,
     time_index = time_index
   ),
-  file.path(output_path, "freqcyc_posterior_draws_unit_mrp.rds"),
+  file.path(output_path, "activetravel_posterior_draws_unit_mrp.rds"),
   compress = "xz"
 )
 
-write_csv(final_mrp_results, file.path(output_path, "freqcyc_estimates_mrp_rich.csv"))
+write_csv(final_mrp_results, file.path(output_path, "activetravel_estimates_mrp_rich.csv"))
 ```

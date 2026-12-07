@@ -37,6 +37,10 @@ msoa_boundaries <- st_read(
     msoa_name = MSOA21NM
   ) |>
   filter(str_starts(area_id, "W"))
+
+# The simulated outcome is provided in data/clean. Set to TRUE to regenerate
+# it (and the true values) from the code in this workbook.
+run_simulation <- FALSE
 ```
 
 ```{r}
@@ -56,6 +60,12 @@ count_map_theme <- theme_void(base_size = 11) +
     legend.text = element_text(size = 9)
   )
 
+chart_text_theme <- theme(
+  plot.title.position = "plot",
+  plot.title = element_text(size = 13, face = "bold", hjust = 0.5),
+  axis.title = element_text(size = 11),
+  axis.text = element_text(size = 10)
+)
 ```
 
 ## About the survey
@@ -68,7 +78,7 @@ The raw survey geography and stratification variable is Local Authority. In this
 - **Privacy.** The assigned MSOA is not the respondent's true MSOA, so we avoid presenting fine-grained respondent locations.
 
 ::: {.callout-note}
-In the UK, **Local Authorities (LAs)** are administrative areas responsible for local government, also referred to as unitary authorities in Wales. **Middle Layer Super Output Areas (MSOAs)** are smaller statistical areas used to report census and other official statistics in England and Wales. Each contains about 2,000–6,000 households and 5,000–15,000 residents, and lies within a single Local Authority.
+In the UK, **Local Authorities (LAs)** are administrative areas responsible for local government, also referred to as unitary authorities in Wales. **Middle Layer Super Output Areas (MSOAs)** are smaller statistical areas used to report census and other official statistics in England and Wales. Each contains about 2,000--6,000 households and 5,000--15,000 residents, and lies within a single Local Authority.
 :::
 
 ```{r}
@@ -130,9 +140,9 @@ wrap_plots(la_count_map, msoa_count_map, ncol = 2)
 
 ## Preparation steps for small-area estimation
 
-### Target Estimand 
+### Target Estimand
 
-The *target estimand* is the quantity we want to estimate. It defines the outcome, population, geography, time period, and the auxiliary data needed for modelling, such as predictors or population counts, and can be articulated in the following format. Note that the most common outcomes to estimate are **means** of continuous variables and **prevalence**—expressed as shares or proportions—within the target population.
+The *target estimand* is the quantity we want to estimate. It defines the outcome, population, geography, time period, and the auxiliary data needed for modelling, such as predictors or population counts, and can be articulated in the following format. Note that the most common outcomes to estimate are **means** of continuous variables and **prevalence**---expressed as shares or proportions---within the target population.
 
 In this guide, our target estimand is:
 
@@ -142,7 +152,7 @@ In this guide, our target estimand is:
 
 In spatio-temporal SAE, the estimand is evaluated for every combination of area and time period. Each combination forms an area-time cell for which an estimate is required. The **estimation domains** are the complete set of these cells.
 
-For the estimand defined above, the estimation domains therefore include every *MSOA--year* combination, including cells with no survey observations. 
+For the estimand defined above, the estimation domains therefore include every *MSOA--year* combination, including cells with no survey observations.
 
 ::: {.callout-note}
 With `R-INLA`, each area and time period is assigned a numeric index.
@@ -177,29 +187,22 @@ head(domain_frame)
 
 ### Survey input data
 
-With the estimand being the prevalence of frequent cycling among the target population, we derive a binary indicator, `freq_cyclist`, from `AtFrqBke` (the active-travel question on cycling frequency).
+Each survey respondent requires a design weight and other survey design components if available, such as `strata`. Because the active travel module was administered to the full sample in some waves and to a subsample in others, the appropriate `weight` variable varies by wave:
 
-| `freq_cyclist` | Coding rule | Meaning |
-|:---:|---|---|
-| `1` | `AtFrqBke` is `1` or `2` | Cycles at least several times a week |
-| `0` | Any other valid `AtFrqBke` response | Cycles less frequently or never |
-| `NA` | Missing or not asked | — |
+- Use `SampleAdultWeight` in the 2020-2021 and 2024-2025 survey waves, where the active travel module was asked to the main sample.
+- Use `SampleTravelWeight` in the 2022-2023 survey wave, where the active travel module was asked to only a subsample.
 
-Each survey respondent may also require a design weight and other survey design components if available such as `strata`. Because the survey question was administered to the full sample in some waves and to a subsample in others, the appropriate `weight` variable in this case varies by wave:
-
-- Use `SampleAdultWeight` in the 2020-2021 and 2024-2025 survey waves where the active travel module was asked to the main sample.
-- Use `SampleTravelWeight` in the 2022-2023 survey wave where the active travel module was asked to only a subsample. 
- 
-The final survey input has *one row per respondent-wave*:
+The cleaned survey file has *one row per respondent-wave*, with the respondent's characteristics used as unit-level predictors:
 
 | Column | Meaning |
 |---|---|
 | `unit_id` | Unique identifier (respondent-wave) |
 | `time_id` | Survey wave year |
 | `area_id` | MSOA (randomised assignment) |
-| `freq_cyclist` | Binary response |
-| `strata` | Stratum |
+| `strata` | Stratum (Local Authority) |
 | `weight` | Weight |
+| `age`, `sex`, `caraccess` | Respondent age, sex (`1` Male, `2` Female) and household car access (`1` yes, `0` no) |
+| `freq_cyclist` | Original NSW cycling indicator (not used; see below) |
 
 ```{r}
 #| label: data-survey-indicator
@@ -208,11 +211,257 @@ read_csv(
   file.path(base_path, "clean", "surveyind_freqcyc.csv"),
   show_col_types = FALSE
 ) |>
-  select(unit_id, time_id, area_id, strata, freq_cyclist, weight) |>
+  select(unit_id, time_id, area_id, strata, weight, age, sex, caraccess) |>
   head()
 ```
 
-As an overview, the current cleaned data give the following usable observations for the cycling estimand:
+### A semi-synthetic outcome: weekly minutes of active travel
+
+The NSW records how often respondents cycle for transport, and a natural indicator is whether they cycle at least several times a week (`freq_cyclist`). At MSOA level, however, this outcome is too rare to illustrate the methods well: only about 3% of respondents report it, so most MSOA-year cells contain no cyclists at all, which makes direct estimates and their variances degenerate and the models numerically unstable.
+
+We therefore keep everything about the survey that is real, namely the respondents, their design weights, their characteristics and their MSOA assignment, together with the Census population counts, and replace only the outcome with a simulated one: **weekly minutes of active travel**, the time spent walking or cycling to reach a destination (work, shops, school) rather than for leisure. Because we generate the outcome ourselves, the true value of the estimand is known for every MSOA-year, including those without respondents. This allows each method to be checked against the truth in the [final workbook](diagnostics.qmd).
+
+**The data-generating model.** For respondent $i$ in MSOA $d$ and wave $t$, log-minutes are generated as
+
+$$
+\log y_{i} = \beta_0 + \alpha_{a(i)} + \beta_{\text{male}}\,\text{male}_i + \beta_{\text{nocar}}\,\text{nocar}_i + u_{d} + \gamma_{t} + \varepsilon_{i}, \qquad \varepsilon_{i} \sim N(0, \sigma_\varepsilon^2),
+$$
+
+where $\alpha_{a(i)}$ is the effect of the respondent's age band and $\gamma_t$ a common effect for each wave. The area effect combines urbanity with a spatially structured random field:
+
+$$
+u_d = \beta_{\text{dens}}\, z_d + \sigma_u \left( \sqrt{\rho}\, \phi_d + \sqrt{1 - \rho}\, v_d \right),
+$$
+
+where $z_d$ is the standardised log population density of MSOA $d$, $\phi_d$ is an intrinsic conditional autoregressive (ICAR) field on the MSOA adjacency graph, scaled so that its typical variance is 1 (as in BYM2), and $v_d \sim N(0, 1)$ is unstructured. Minutes are $y_i$ rounded to whole minutes, between 1 and 1,260 (three hours a day).
+
+The **true value** of the estimand for MSOA $d$ and wave $t$ is the population mean of log-minutes, which, since $\varepsilon_i$ has mean zero, is the Census-weighted average of the linear predictor over the age--sex--car-access cells $c$ of the MSOA:
+
+$$
+\theta_{dt} = \frac{\sum_c N_{dc}\, \eta_{ct}}{\sum_c N_{dc}}, \qquad \eta_{ct} = \beta_0 + \alpha_{a(c)} + \beta_{\text{male}}\,\text{male}_c + \beta_{\text{nocar}}\,\text{nocar}_c + u_d + \gamma_t.
+$$
+
+The parameter values were chosen to reflect patterns reported in travel surveys: more active travel among adults without a car and among younger adults, a small difference by sex, higher levels in denser areas, and a gentle rise over time.
+
+```{r}
+#| label: data-sim-parameters
+#| code-fold: false
+
+# True parameters (log scale; exp(b) - 1 = % difference in minutes)
+sim_seed  <- 20261125
+b0        <- log(55)    # reference: female, 35-49, has car, 2021, average area
+b_age     <- c("16_24" = 0.22, "25_34" = 0.10, "35_49" = 0,
+               "50_64" = -0.08, "65_plus" = -0.40)
+b_male    <- 0.07       # men about +7%
+b_nocar   <- log(1.8)   # no car about +80%
+b_time    <- c("2021" = 0, "2023" = 0.05, "2025" = 0.10)
+b_density <- 0.12       # per SD of log population density
+sigma_u   <- 0.18       # SD of the BYM2-type area field
+rho       <- 0.7        # share of the field that is spatially structured
+sigma_e   <- 0.85       # individual SD
+cap_min   <- 1260       # cap: 3 hours a day
+anglesey_link_m <- 500  # link Anglesey-Gwynedd MSOAs closer than this (metres)
+```
+
+The code below generates the data. It is not run by default (`run_simulation <- FALSE` in the setup chunk), because the simulated files are provided in `data/clean`; set it to `TRUE` to regenerate them. Two details are worth noting:
+
+- **Anglesey.** The Isle of Anglesey is not contiguous with the mainland, so its MSOAs form a separate group in the adjacency graph. For generating the spatial field, we link them to the Gwynedd MSOAs across the Menai Strait (those within 500 metres), so that the field is defined on one connected graph. The models in this guide use the plain contiguity graph, in which Anglesey remains separate; `R-INLA`'s scaled BYM2 model handles such disconnected graphs.
+- **Missing covariates.** For the few respondents with missing sex or car access, a value is drawn at random only to generate their outcome; the covariate itself stays missing.
+
+The spatial field is generated from an eigen-decomposition of the graph's precision matrix. The signs of eigenvectors can differ between linear algebra libraries, so regenerating the data on a different system may give a different (but equally valid) realisation of the field.
+
+```{r}
+#| label: data-sim-area-effects
+#| eval: !expr run_simulation
+#| code-fold: true
+
+library(spdep)
+set.seed(sim_seed)
+age_levels <- names(b_age)
+
+survey_sim <- read_csv(
+  file.path(base_path, "clean", "surveyind_freqcyc.csv"),
+  show_col_types = FALSE
+) |>
+  select(!starts_with("...")) |>  # drop an unnamed row-number column, if any
+  as.data.frame()
+
+population <- read_csv(
+  file.path(base_path, "clean", "poststrat_freqcyc_age_sex_car_21.csv"),
+  show_col_types = FALSE
+) |>
+  mutate(sex = c("1" = "Male", "2" = "Female")[as.character(sex)]) |>
+  as.data.frame()
+
+# Ages are not whole numbers (e.g. 24.4 = aged 24), so bands are closed on the
+# left: [16, 25) = 16_24, [25, 35) = 25_34, ... as the Census age bands
+survey_sim$age_band <- as.character(cut(
+  survey_sim$age, c(-Inf, 25, 35, 50, 65, Inf),
+  labels = age_levels, right = FALSE
+))
+survey_sim$sex_label <- c("1" = "Male", "2" = "Female")[as.character(survey_sim$sex)]
+
+# Map and neighbours, with Anglesey linked across the Menai Strait
+b <- st_read(file.path(base_path, "boundaries-msoa.geojson"), quiet = TRUE)
+b <- b[substr(b$MSOA21CD, 1, 1) == "W", c("MSOA21CD", "MSOA21NM")]
+b <- st_make_valid(st_transform(b, 27700))
+b <- b[order(b$MSOA21CD), ]
+codes <- b$MSOA21CD
+n_area <- length(codes)
+
+nb <- poly2nb(b, queen = TRUE)
+ang <- which(grepl("^Isle of Anglesey", b$MSOA21NM))
+gwy <- which(grepl("^Gwynedd", b$MSOA21NM))
+d <- st_distance(b[ang, ], b[gwy, ])
+units(d) <- NULL
+pairs <- which(d < anglesey_link_m, arr.ind = TRUE)
+if (nrow(pairs) == 0) pairs <- which(d == min(d), arr.ind = TRUE)
+links <- data.frame(from = ang[pairs[, 1]], to = gwy[pairs[, 2]])
+for (k in seq_len(nrow(links))) {
+  i <- links$from[k]; j <- links$to[k]
+  nb[[i]] <- sort(unique(c(setdiff(nb[[i]], 0L), j)))
+  nb[[j]] <- sort(unique(c(setdiff(nb[[j]], 0L), i)))
+}
+stopifnot(n.comp.nb(nb)$nc == 1)
+
+# (a) Urbanity: standardised log population density
+first_wave <- population$time_id == min(population$time_id)
+pop_area <- tapply(population$pop_count[first_wave], population$area_id[first_wave], sum)[codes]
+km2 <- as.numeric(st_area(b)) / 1e6
+z_dens <- as.numeric(scale(log(pop_area / km2)))
+
+# (b) ICAR field, scaled so that its typical marginal variance is 1 (BYM2)
+W <- nb2mat(nb, style = "B", zero.policy = TRUE)
+Q <- diag(rowSums(W)) - W
+eq <- eigen(Q, symmetric = TRUE)
+keep <- seq_len(n_area - 1)  # drop the zero eigenvalue
+Qinv <- eq$vectors[, keep] %*% (t(eq$vectors[, keep]) / eq$values[keep])
+scale_icar <- exp(mean(log(diag(Qinv))))
+phi <- as.numeric(eq$vectors[, keep] %*% (rnorm(length(keep)) / sqrt(eq$values[keep])))
+phi <- phi / sqrt(scale_icar)
+v <- rnorm(n_area)
+
+area_eff <- b_density * z_dens + sigma_u * (sqrt(rho) * phi + sqrt(1 - rho) * v)
+area_eff <- area_eff - mean(area_eff)
+names(area_eff) <- codes
+```
+
+```{r}
+#| label: data-sim-outcome
+#| eval: !expr run_simulation
+#| code-fold: true
+
+# Missing sex/car access: draw a value only to generate the outcome
+fill <- function(x) {
+  m <- is.na(x)
+  if (any(m)) x[m] <- sample(x[!m], sum(m), replace = TRUE)
+  x
+}
+sex_gen <- fill(survey_sim$sex_label)
+car_gen <- fill(survey_sim$caraccess)
+
+eta <- b0 + b_age[survey_sim$age_band] + b_male * (sex_gen == "Male") +
+  b_nocar * (car_gen == 0) + area_eff[survey_sim$area_id] +
+  b_time[as.character(survey_sim$time_id)]
+raw_minutes <- exp(eta + rnorm(nrow(survey_sim), 0, sigma_e))
+survey_sim$active_minutes <- pmin(pmax(round(raw_minutes), 1), cap_min)
+survey_sim$log_active_minutes <- log(survey_sim$active_minutes)
+
+write.csv(
+  survey_sim[, setdiff(names(survey_sim), "sex_label")],
+  file.path(base_path, "clean", "data_active_travel.csv"),
+  row.names = FALSE
+)
+
+# True values: Census-weighted mean of the linear predictor
+population$eta <- b0 + b_age[population$age_band] + b_male * (population$sex == "Male") +
+  b_nocar * (population$caraccess == 0) + area_eff[population$area_id] +
+  b_time[as.character(population$time_id)]
+population <- population[population$pop_count > 0, ]
+
+truth <- do.call(rbind, lapply(
+  split(population, list(population$area_id, population$time_id)),
+  function(g) {
+    data.frame(
+      area_id = g$area_id[1], msoa_name = g$msoa_name[1],
+      time_id = g$time_id[1], pop = sum(g$pop_count),
+      true_mean_log = sum(g$pop_count * g$eta) / sum(g$pop_count),
+      true_mean_minutes = sum(g$pop_count * exp(g$eta + sigma_e^2 / 2)) / sum(g$pop_count)
+    )
+  }
+))
+truth$true_geo_mean_minutes <- exp(truth$true_mean_log)
+truth$true_area_effect <- area_eff[truth$area_id]
+truth <- truth[order(truth$area_id, truth$time_id), ]
+rownames(truth) <- NULL
+write.csv(truth, file.path(base_path, "clean", "truth_area_time.csv"), row.names = FALSE)
+
+write.csv(
+  data.frame(
+    parameter = c("b0 (log)", paste0("age_", names(b_age)), "male", "no_car",
+                  paste0("time_", names(b_time)), "density_per_SD",
+                  "sigma_u (BYM2)", "rho (BYM2)", "sigma_e", "cap_minutes",
+                  "seed", "anglesey_links"),
+    value = c(b0, b_age, b_male, b_nocar, b_time, b_density, sigma_u, rho,
+              sigma_e, cap_min, sim_seed, nrow(links))
+  ),
+  file.path(base_path, "clean", "true_parameters.csv"),
+  row.names = FALSE
+)
+```
+
+The simulation produces three files, used by the rest of this guide:
+
+| File | Contents |
+|---|---|
+| `data_active_travel.csv` | The survey file with three added columns: `age_band`, `active_minutes` and `log_active_minutes` (the analysis outcome) |
+| `truth_area_time.csv` | The true value for every MSOA-year (`true_mean_log`, and its back-transformation `true_geo_mean_minutes`) and the true area effect |
+| `true_parameters.csv` | All parameter values used to generate the data |
+
+```{r}
+#| label: data-active-travel
+
+active_travel <- read_csv(
+  file.path(base_path, "clean", "data_active_travel.csv"),
+  show_col_types = FALSE
+)
+
+active_travel |>
+  select(unit_id, time_id, area_id, strata, weight, age_band, sex, caraccess,
+         active_minutes, log_active_minutes) |>
+  head()
+```
+
+Like most measures of time use, weekly minutes of active travel are strongly right-skewed: most adults report modest amounts and a few report a great deal. On the log scale, the distribution is close to normal, which is why all models in this guide are fitted to log-minutes and estimates are reported as geometric means.
+
+```{r}
+#| label: data-active-travel-distribution
+#| echo: false
+#| fig-width: 12
+#| fig-height: 4
+#| out-width: "100%"
+
+minutes_hist <- ggplot(active_travel, aes(active_minutes)) +
+  geom_histogram(bins = 60, fill = "#3b7ea1", colour = "white", linewidth = 0.1) +
+  scale_x_continuous(labels = label_comma()) +
+  labs(title = "Minutes per week", x = NULL, y = "Respondents") +
+  theme_minimal() +
+  chart_text_theme
+
+log_hist <- ggplot(active_travel, aes(log_active_minutes)) +
+  geom_histogram(bins = 60, fill = "#3b7ea1", colour = "white", linewidth = 0.1) +
+  labs(title = "Log minutes per week", x = NULL, y = "Respondents") +
+  theme_minimal() +
+  chart_text_theme
+
+wrap_plots(minutes_hist, log_hist, ncol = 2)
+```
+
+::: {.callout-note}
+The simulated outcome is strictly positive, so it does not reproduce the share of adults who make no active trips at all. Modelling such zeros would require a two-part (hurdle) model, which is beyond the scope of this guide.
+:::
+
+As an overview, the cleaned data give the following usable observations:
 
 | Year | Usable observations | MSOAs with usable observations |
 |---:|---:|---:|

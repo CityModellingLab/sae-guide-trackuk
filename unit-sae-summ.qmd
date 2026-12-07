@@ -1,6 +1,6 @@
 ---
 title: "Unit-level SAE with predictor summaries"
-subtitle: "A Bayesian spatio-temporal extension of a unit-level GLMM with area-summary prediction"
+subtitle: "A Bayesian spatio-temporal extension of the Battese--Harter--Fuller model with area-summary prediction"
 ---
 ```{r}
 #| label: bhf-setup
@@ -41,8 +41,8 @@ spatial_graph <- file.path(base_path, "clean", "msoa_queen.adj")
 #| echo: false
 variance_label <- label_number(accuracy = 0.0001)
 missing_fill <- "grey85"
-share_label <- label_percent(accuracy = 0.1)
-pp_label <- label_number(accuracy = 0.1, scale = 100, suffix = " pp")
+minutes_label <- label_number(accuracy = 1)
+minutes_ci_label <- label_number(accuracy = 1, suffix = " min")
 map_text_theme <- theme(
   plot.title = element_text(size = 12, face = "bold", hjust = 0.5),
   axis.title.y = element_text(
@@ -76,11 +76,11 @@ When respondent-level predictors are available, unit-level SAE models the indivi
 
 {{< include assets/target-estimand.qmd >}}
 
-There are several unit-level SAE frameworks. This guide uses a generalised linear mixed model inspired by the Battese–Harter–Fuller model. It models individual continuous or binary outcomes using predictors available in the survey microdata. Final small-area estimates are produced by applying the fitted model to area-level summaries of those predictors.
+There are several unit-level SAE frameworks. This guide uses a Bayesian extension of the Battese--Harter--Fuller (nested-error) model, which was designed for continuous outcomes. It models each respondent's log weekly minutes of active travel using predictors available in the survey microdata, with a Gaussian likelihood. Final small-area estimates are produced by applying the fitted model to area-level summaries of those predictors.
 
-Here, the binary `freq_cyclist` indicator is modelled using temporal and spatial random effects. The model specifications progressively add the unit-level predictors `age`, `sex`, and `caraccess`. Aggregation with predictor summaries assumes that these summaries adequately represent the target population in each *MSOA-year cell*.
+Here, log-minutes are modelled with spatial, and later temporal, random effects. The model specifications progressively add the unit-level predictors `age`, `sex`, and `caraccess`. Aggregation with predictor summaries assumes that these summaries adequately represent the target population in each *MSOA-year cell*.
 
-The unit-level models do not incorporate survey weights in the likelihood. This relies on the assumption that, after conditioning on the fixed and random effects, survey inclusion is independent of frequent cycling.
+The unit-level models do not incorporate survey weights in the likelihood. This relies on the assumption that, after conditioning on the fixed and random effects, survey inclusion is independent of active travel. Including age, sex and car access in the model matters here, because the sample over-represents older adults.
 
 ## Prepare model and aggregation data
 
@@ -93,7 +93,7 @@ There are two inputs when performing unit-level SAE:
 #| label: bhf-model-data
 
 survey_microdata <- read_csv(
-  file.path(base_path, "clean", "surveyind_freqcyc.csv"),
+  file.path(base_path, "clean", "data_active_travel.csv"),
   show_col_types = FALSE
 )
 
@@ -102,12 +102,12 @@ model_data <- survey_microdata |>
     unit_id,
     area_id,
     time_id,
-    freq_cyclist,
-    age,
+    log_active_minutes,
+    age = age - 50,  # centred at 50 years
     female = as.integer(sex == 2),
     caraccess
   ) |>
-  drop_na(freq_cyclist, age, female, caraccess)
+  drop_na(log_active_minutes, age, female, caraccess)
 
 head(model_data)
 ```
@@ -124,7 +124,8 @@ area_predictors <- read_csv(
     age = age_adult_mean,
     female = female_adult_share,
     caraccess = caraccess_adult_share
-  )
+  ) |>
+  mutate(age = age - 50)  # centred at 50 years, as in the microdata
 
 aggregation_data <- domain_frame |>
   left_join(area_predictors, by = "area_id") |>
@@ -138,6 +139,8 @@ head(aggregation_data)
 The aggregation data contains the complete area-time grid we want to estimate, and the area-level mean of the unit-level predictors. These area means come from Census 2021 and are used as a time-stable MSOA predictor across the three survey waves. This is reasonable only if auxiliary variables are unlikely to change quickly.
 :::
 
+Age is centred at 50 years in both datasets. This improves the numerical stability of the model fit and does not change the interpretation of the age coefficient, which still describes the difference per year of age.
+
 Before fitting the model, we add the time and area indices to the prepared datasets.
 
 ```{r}
@@ -149,6 +152,8 @@ area_index <- domain_frame |>
 
 time_index <- domain_frame |>
   distinct(time_id, time_inla_id)
+
+n_areas <- nrow(area_index)
 
 model_data <- model_data |>
   left_join(area_index, by = "area_id") |>
@@ -163,7 +168,167 @@ aggregation_data <- aggregation_data |>
 
 ## Fit and evaluate models
 
-We fit binomial unit-level models to the survey microdata, then use them to predict area-time means. We specify three unit-level models to evaluate at the next step:
+We fit Gaussian unit-level models to the respondents' log-minutes, then use them to predict area-time means. As in the area-level workbook, we build the analysis in two steps: first, we fit each survey year separately to see what spatial structure adds once individual characteristics are accounted for; then we pool the three years in a spatio-temporal model and add the predictors in stages.
+
+The random-effect variances are given penalised-complexity (PC) priors, which favour a simpler model unless the data support more variation. For every effect we set the probability that its standard deviation exceeds 0.5 on the log-minutes scale to 0.01. A standard deviation of 0.5 corresponds to differences of about 65%, more than is plausible between survey waves or between MSOAs, but well above the values the data suggest. For the BYM2 mixing parameter we use the standard prior $P(\phi < 0.5) = 2/3$. These weakly informative priors also stabilise the temporal effect, which is estimated from only three waves.
+
+All models are fitted with the same helper function, which takes a model formula and the data to fit it to.
+
+```{r}
+#| label: bhf-fit-function
+#| code-fold: false
+
+# Penalised-complexity (PC) priors for the random effects:
+# P(SD > 0.5) = 0.01 on the log-minutes scale, and P(phi < 0.5) = 2/3 for BYM2
+prior_prec <- list(prec = list(prior = "pc.prec", param = c(0.5, 0.01)))
+prior_bym2 <- list(
+  prec = list(prior = "pc.prec", param = c(0.5, 0.01)),
+  phi = list(prior = "pc", param = c(0.5, 2 / 3))
+)
+
+fit_bhf_model <- function(formula, data = model_data) {
+  inla(
+    formula = formula,
+    family = "gaussian",
+    data = data,
+    control.compute = list(waic = TRUE, config = TRUE)
+  )
+}
+```
+
+:::{.callout-note}
+When fitting unit-level SAE models with `R-INLA`, `control.compute = list(waic = TRUE, config = TRUE)` requests WAIC for comparing model fit and stores the configuration needed for posterior sampling. Unlike the area-level model, the Gaussian residual precision is estimated: it describes how much active travel varies between individuals within the same MSOA.
+:::
+
+**Step 1: Spatial structure, one year at a time.** For each survey year, we fit the model with all three individual predictors and an MSOA random effect, specified either as unstructured (`iid`) or spatially structured (`bym2`). The `iid` effect is given the full list of `r n_areas` MSOAs (`values = seq_len(n_areas)`), because a few MSOAs have no respondents in some years; this way they still receive an effect, equal to zero on average. The `bym2` effect does not need this, because its locations come from the neighbourhood graph.
+
+```{r}
+#| label: bhf-yearly-fit
+#| code-fold: false
+
+yearly_formulas <- list(
+  iid = log_active_minutes ~ age + female + caraccess +
+    f(area_inla_id, model = "iid", values = seq_len(n_areas), hyper = prior_prec),
+  bym2 = log_active_minutes ~ age + female + caraccess +
+    f(area_inla_id, model = "bym2", graph = spatial_graph, scale.model = TRUE,
+      hyper = prior_bym2)
+)
+
+wave_years <- sort(unique(model_data$time_id))
+
+yearly_fits <- expand_grid(
+  time_id = wave_years,
+  spatial = names(yearly_formulas)
+) |>
+  mutate(
+    fit = map2(
+      time_id, spatial,
+      \(yr, sp) fit_bhf_model(
+        yearly_formulas[[sp]],
+        data = filter(model_data, time_id == yr)
+      )
+    )
+  )
+```
+
+For each year and model, we report WAIC, the standard deviation of the MSOA effect (between-area variation) and of the residual (between-person variation within an MSOA), both on the log scale, and, for `bym2`, the posterior median of `phi`.
+
+```{r}
+#| label: bhf-yearly-compare
+
+get_hyper <- function(fit, pattern) {
+  hyper <- fit$summary.hyperpar
+  row <- str_detect(rownames(hyper), pattern)
+  if (any(row)) hyper[row, "0.5quant"] else NA_real_
+}
+
+yearly_summary <- yearly_fits |>
+  transmute(
+    Wave = time_id,
+    Model = spatial,
+    WAIC = map_dbl(fit, \(f) f$waic$waic),
+    `Area SD` = map_dbl(fit, \(f) 1 / sqrt(get_hyper(f, "Precision for area_inla_id"))),
+    `Individual SD` = map_dbl(fit, \(f) 1 / sqrt(get_hyper(f, "Gaussian"))),
+    phi = map_dbl(fit, \(f) get_hyper(f, "Phi"))
+  ) |>
+  mutate(across(where(is.double) & !Wave, ~ round(.x, 3)))
+
+yearly_summary
+```
+
+The maps below show the estimates from each yearly model, obtained by plugging each MSOA's predictor summaries and estimated area effect into the fitted model.
+
+```{r}
+#| label: bhf-yearly-map
+#| echo: false
+#| fig-width: 16
+#| fig-height: 16
+#| out-width: "100%"
+
+yearly_point_estimates <- function(fit, yr) {
+  agg <- filter(aggregation_data, time_id == yr)
+  beta <- fit$summary.fixed$mean
+  names(beta) <- rownames(fit$summary.fixed)
+  # For bym2 the first n rows are the combined area effect
+  area_effect <- fit$summary.random$area_inla_id$mean[seq_len(n_areas)]
+  linear_predictor <- beta[["(Intercept)"]] +
+    beta[["age"]] * agg$age +
+    beta[["female"]] * agg$female +
+    beta[["caraccess"]] * agg$caraccess +
+    area_effect[agg$area_inla_id]
+  tibble(area_id = agg$area_id, minutes = exp(linear_predictor))
+}
+
+yearly_estimates <- yearly_fits |>
+  mutate(estimates = map2(fit, time_id, yearly_point_estimates)) |>
+  select(time_id, spatial, estimates) |>
+  unnest(estimates)
+
+yearly_limits <- range(yearly_estimates$minutes, na.rm = TRUE)
+
+plot_yearly_estimate <- function(model_name, wave) {
+  msoa_boundaries |>
+    left_join(
+      filter(yearly_estimates, spatial == model_name, time_id == wave),
+      by = "area_id"
+    ) |>
+    ggplot() +
+    geom_sf(aes(fill = minutes), colour = "transparent") +
+    scale_fill_viridis_c(
+      option = "magma",
+      limits = yearly_limits,
+      labels = minutes_label,
+      na.value = missing_fill,
+      name = "Minutes\nper week"
+    ) +
+    theme_void() +
+    map_text_theme
+}
+
+yearly_rows <- c(iid = "iid", bym2 = "bym2")
+
+yearly_maps <- list()
+for (r in seq_along(yearly_rows)) {
+  for (w in seq_along(wave_years)) {
+    p <- plot_yearly_estimate(yearly_rows[[r]], wave_years[w])
+    if (r == 1) p <- p + ggtitle(wave_years[w])
+    if (w == 1) p <- p + ylab(names(yearly_rows)[r])
+    if (w < length(wave_years)) p <- p + theme(legend.position = "none")
+    yearly_maps <- c(yearly_maps, list(p))
+  }
+}
+
+wrap_plots(yearly_maps, ncol = length(wave_years)) +
+  plot_annotation(
+    title = "Unit-level iid and bym2 estimates by wave",
+    subtitle = "Each wave fitted on its own, with age, sex and car access",
+    theme = map_annotation_theme
+  )
+```
+
+Most of the variation in active travel lies between individuals rather than between MSOAs: the individual standard deviation is several times larger than the area standard deviation. This is typical of individual behaviours and is exactly why direct estimates from a handful of respondents are so noisy. Once age, sex and car access are accounted for, the remaining area differences are still spatially structured: `bym2` is preferred to `iid` by WAIC, and `phi` indicates that a large share of the area effect is shared with neighbouring MSOAs. Under `iid`, MSOAs with few respondents are pulled towards the Wales-wide level; under `bym2`, they are pulled towards their neighbours, so the broad urban--rural pattern is preserved.
+
+**Step 2: Spatio-temporal models with predictors.** We now pool the three waves, adding a temporal RW1 effect to the BYM2 spatial effect, and add the individual predictors in stages:
 
 | Model | Name | Specifications |
 |---|---|---|
@@ -175,18 +340,20 @@ We fit binomial unit-level models to the survey microdata, then use them to pred
 #| label: bhf-specs
 #| code-fold: false
 
-m1_formula <- freq_cyclist ~
+m1_formula <- log_active_minutes ~
   1 +
   f(
-    time_inla_id, 
-    model = "rw1", 
-    scale.model = TRUE
+    time_inla_id,
+    model = "rw1",
+    scale.model = TRUE,
+    hyper = prior_prec
   ) +
   f(
     area_inla_id,
     model = "bym2",
     graph = spatial_graph,
-    scale.model = TRUE
+    scale.model = TRUE,
+    hyper = prior_bym2
   )
 
 m2_formula <- update(m1_formula, . ~ . +
@@ -194,7 +361,7 @@ m2_formula <- update(m1_formula, . ~ . +
   female
 )
 
-m3_formula <- update(m2_formula, . ~ . + 
+m3_formula <- update(m2_formula, . ~ . +
   caraccess
 )
 
@@ -209,21 +376,8 @@ model_formulas <- list(
 #| label: bhf-fit
 #| code-fold: false
 
-fit_bhf_model <- function(formula) {
-  inla(
-    formula = formula,
-    family = "binomial",
-    data = model_data,
-    control.compute = list(waic = TRUE, config = TRUE)
-  )
-}
-
 bhf_fits <- lapply(model_formulas, fit_bhf_model)
 ```
-
-:::{.callout-note}
-When fitting unit-level SAE models with `R-INLA`, `control.compute = list(waic = TRUE, config = TRUE)` requests WAIC for comparing model fit and stores the configuration needed for posterior sampling.
-:::
 
 To compare the fitted models' overall performance, we again use `WAIC` as a first check. Here, the car-access specification has the strongest WAIC support among the model specifications.
 ```{r}
@@ -248,7 +402,7 @@ bhf_best_model <- model_waic |>
 bhf_selected_fit <- bhf_fits[[bhf_best_model]]
 cat("Best fitted model spec: ", bhf_best_model)
 ```
-The fitted model summary reports the estimated coefficients and their uncertainty intervals.
+The fitted model summary reports the estimated coefficients and their uncertainty intervals. Because the outcome is on the log scale, a coefficient $\beta$ corresponds to a $100 \times (e^{\beta} - 1)\%$ difference in minutes per week: per year of age for `age`, and relative to men and to adults without a car for `female` and `caraccess`.
 ```{r}
 #| label: bhf-hyperpar
 
@@ -259,53 +413,63 @@ bhf_fits[[bhf_best_model]]$summary.fixed |>
     term,
     mean,
     lower = `0.025quant`,
-    upper = `0.975quant`
+    upper = `0.975quant`,
+    `% difference` = round(100 * (exp(mean) - 1), 1)
   )
 ```
 
-All three model specifications use the same temporal RW1 and spatial BYM2 terms. Comparing each posterior hyperparameter across the specifications shows how adding the demographic and car-access predictors changes the unexplained temporal and spatial variation. The two precision parameters, `tau`, describe the remaining temporal and spatial variation, while the BYM2 mixing parameter, `phi`, gives the share of the area-effect variance that is spatially structured.
+Car access has by far the largest association: adults in households with a car report substantially less active travel than those without one. Active travel also declines with age, and women report slightly less than men.
+
+All three model specifications use the same temporal RW1 and spatial BYM2 terms. Comparing each posterior hyperparameter across the specifications shows how adding the demographic and car-access predictors changes the unexplained variation. `R-INLA` reports variance components as precisions, `tau`, the inverse of a variance. For readability we convert them to standard deviations on the log-minutes scale, $1/\sqrt{\tau}$, describing the remaining variation between individuals, between survey waves and between MSOAs. The BYM2 mixing parameter, `phi`, gives the share of the area-effect variance that is spatially structured. We summarise each posterior by its median and 95% credible interval: with only three survey waves, the posterior of the temporal precision is strongly skewed, and its mean can fall outside the interval.
 
 ```{r}
 #| label: bhf-hyperparameters
 #| code-fold: true
 
 hyperparameter_labels <- c(
-  "Precision for time_inla_id" = "Temporal precision (tau)",
-  "Precision for area_inla_id" = "Spatial precision (tau)",
+  "Precision for the Gaussian observations" = "Individual SD",
+  "Precision for time_inla_id" = "Temporal SD",
+  "Precision for area_inla_id" = "Spatial SD",
   "Phi for area_inla_id" = "Spatial mixing (phi)"
 )
 
+# Precisions are converted to standard deviations, SD = 1 / sqrt(tau).
+# The transformation is monotone (and decreasing), so the posterior median
+# and the 95% interval convert exactly: the upper SD limit comes from the
+# lower precision quantile. Posterior means do not convert, and for skewed
+# posteriors they can even fall outside the interval, so we use medians.
 bhf_hyperparameters <- map_dfr(
   bhf_fits,
   \(fit) as_tibble(fit$summary.hyperpar, rownames = "parameter"),
   .id = "model"
 ) |>
   filter(parameter %in% names(hyperparameter_labels)) |>
+  mutate(is_precision = str_starts(parameter, "Precision")) |>
   transmute(
     model = factor(model, levels = rev(names(model_formulas))),
     parameter = factor(
       hyperparameter_labels[parameter],
       levels = unname(hyperparameter_labels)
     ),
-    mean,
-    lower = `0.025quant`,
-    upper = `0.975quant`
+    median = if_else(is_precision, 1 / sqrt(`0.5quant`), `0.5quant`),
+    lower = if_else(is_precision, 1 / sqrt(`0.975quant`), `0.025quant`),
+    upper = if_else(is_precision, 1 / sqrt(`0.025quant`), `0.975quant`)
   )
 
 bhf_hyperparameters |>
-  mutate(across(c(mean, lower, upper), \(x) round(x, 3)))
+  mutate(across(c(median, lower, upper), \(x) round(x, 3)))
 ```
 
 ```{r}
 #| label: bhf-hyperparameters-plot
 #| echo: false
-#| fig-width: 12
+#| fig-width: 14
 #| fig-height: 4.5
 #| out-width: "100%"
 
 ggplot(
   bhf_hyperparameters,
-  aes(y = model, x = mean)
+  aes(y = model, x = median)
 ) +
   geom_segment(
     aes(x = lower, xend = upper, yend = model),
@@ -315,8 +479,8 @@ ggplot(
   geom_point(size = 2.8, colour = "#d95f02") +
   facet_wrap(vars(parameter), scales = "free_x", nrow = 1) +
   labs(
-    title = "Spatial and temporal hyperparameters by model specification",
-    subtitle = "Posterior means and 95% credible intervals",
+    title = "Hyperparameters by model specification",
+    subtitle = "Posterior medians and 95% credible intervals; standard deviations on the log-minutes scale",
     x = NULL,
     y = NULL
   ) +
@@ -330,8 +494,9 @@ ggplot(
   )
 ```
 
-- Temporal precision (`tau`) appears ambivalent, with wide credible intervals. However, such limited temporal variability is expected with temporal smoothing over only three survey periods. We discretionarily choose to retain the RW1 term to allow sparse areas to share information between their adjacent periods.
-- Spatial precision (`tau`) rises only slightly as age, sex, and car access are added, while BYM2 mixing (`phi`) remains stable. The fixed effects therefore explain little between-area variation and do not displace the structured spatial effect, provisionally supporting retention of spatial BYM2.
+- The temporal SD has a wide credible interval, as expected when smoothing over only three survey periods. We retain the RW1 term to allow sparse areas to share information between adjacent periods.
+- The individual SD is by far the largest component and falls as the predictors are added, because age, sex and, above all, car access explain part of the differences between respondents.
+- The spatial SD also falls as the predictors are added: MSOAs differ in their age profile and in their share of car-owning households, so part of what looked like an area effect was a difference in population composition. The remaining area effect stays largely spatially structured (`phi`), supporting retention of the BYM2 term.
 
 ## Estimation and aggregation with posterior draws
 
@@ -362,7 +527,7 @@ extract_draws <- function(posterior_draws, nodes, row_names = nodes) {
   )
 }
 predict_from_draws <- function(posterior_draws, prediction_data, fixed_term_formula) {
-  
+
   # Build prediction matrix
   prediction_matrix <- model.matrix(
     fixed_term_formula,
@@ -378,22 +543,28 @@ predict_from_draws <- function(posterior_draws, prediction_data, fixed_term_form
   area_draws <- extract_draws(posterior_draws,paste0("area_inla_id:", area_ids))
   time_draws <- extract_draws(posterior_draws,paste0("time_inla_id:", time_ids))
 
-  # Calculate the linear predictor and convert to probabilities
-  linear_predictor <- prediction_matrix %*% fixed_draws +
+  # Calculate the linear predictor (log-minutes; identity link)
+  prediction_matrix %*% fixed_draws +
     area_draws[match(prediction_data$area_inla_id, area_ids), ] +
     time_draws[match(prediction_data$time_inla_id, time_ids), ]
+}
 
-  plogis(linear_predictor)
+# Fixed-effect terms of the selected model (so this works whichever model wins)
+selected_terms <- setdiff(rownames(bhf_selected_fit$summary.fixed), "(Intercept)")
+selected_fixed_formula <- if (length(selected_terms) > 0) {
+  reformulate(selected_terms)
+} else {
+  ~ 1
 }
 
 prediction_draws <- predict_from_draws(
   posterior_draws,
   aggregation_data,
-  ~ age + female + caraccess
+  selected_fixed_formula
 )
 ```
 
-The matrix `prediction_draws` now has one MSOA-year estimate per row and one posterior draw per column. Posterior means, variances, and 95% credible intervals are computed directly from this draw matrix.
+The matrix `prediction_draws` now has one MSOA-year estimate per row and one posterior draw per column, on the log-minutes scale. Posterior means, variances, and 95% credible intervals are computed directly from this draw matrix. For reporting, the estimates and interval limits are exponentiated to give geometric means in minutes per week.
 
 
 ```{r}
@@ -404,6 +575,7 @@ final_bhf_results <- aggregation_data |>
   select(area_id, time_id) |>
   bind_cols(
     tibble(
+      # log scale: comparable across methods and with the direct estimates
       bhf_estimate = rowMeans(prediction_draws),
       bhf_variance = apply(prediction_draws, 1, var),
       bhf_lower = apply(prediction_draws, 1, quantile, probs = 0.025, names = FALSE),
@@ -411,7 +583,12 @@ final_bhf_results <- aggregation_data |>
     )
   ) |>
   mutate(
-    bhf_ci_width = bhf_upper - bhf_lower
+    bhf_ci_width = bhf_upper - bhf_lower,
+    # minutes per week (geometric mean): for reporting and maps
+    bhf_minutes = exp(apply(prediction_draws, 1, median)),
+    bhf_lower_minutes = exp(bhf_lower),
+    bhf_upper_minutes = exp(bhf_upper),
+    bhf_ci_width_minutes = bhf_upper_minutes - bhf_lower_minutes
   )
 
 head(final_bhf_results)
@@ -426,21 +603,21 @@ head(final_bhf_results)
 
 final_bhf_map_data <- msoa_boundaries |>
   left_join(final_bhf_results, by = "area_id")
-bhf_estimate_limits <- range(final_bhf_results$bhf_estimate, na.rm = TRUE)
-bhf_ci_width_limits <- c(0, max(final_bhf_results$bhf_ci_width, na.rm = TRUE))
+bhf_estimate_limits <- range(final_bhf_results$bhf_minutes, na.rm = TRUE)
+bhf_ci_width_limits <- c(0, max(final_bhf_results$bhf_ci_width_minutes, na.rm = TRUE))
 bhf_wave_years <- sort(unique(final_bhf_results$time_id))
 
 plot_bhf_estimate <- function(wave) {
   final_bhf_map_data |>
     filter(time_id == wave) |>
     ggplot() +
-    geom_sf(aes(fill = bhf_estimate), colour = "transparent") +
+    geom_sf(aes(fill = bhf_minutes), colour = "transparent") +
     scale_fill_viridis_c(
       option = "magma",
       limits = bhf_estimate_limits,
-      labels = share_label,
+      labels = minutes_label,
       na.value = missing_fill,
-      name = "Share"
+      name = "Minutes\nper week"
     ) +
     ggtitle(wave) +
     theme_void() +
@@ -451,12 +628,12 @@ plot_bhf_ci_width <- function(wave) {
   final_bhf_map_data |>
     filter(time_id == wave) |>
     ggplot() +
-    geom_sf(aes(fill = bhf_ci_width), colour = "transparent") +
+    geom_sf(aes(fill = bhf_ci_width_minutes), colour = "transparent") +
     scale_fill_distiller(
       palette = "Oranges",
       direction = 1,
       limits = bhf_ci_width_limits,
-      labels = pp_label,
+      labels = minutes_ci_label,
       na.value = missing_fill,
       name = "95% CI width"
     ) +
@@ -480,7 +657,7 @@ for (i in seq_len(length(bhf_wave_years) - 1)) {
 
 wrap_plots(c(estimate_maps, uncertainty_maps), ncol = length(bhf_wave_years)) +
   plot_annotation(
-    title = "Share of adults who cycle for transport frequently",
+    title = "Weekly minutes of active travel (geometric mean)",
     subtitle = paste0("Selected model (", bhf_best_model, ") and 95% CI width"),
     theme = map_annotation_theme
   )
@@ -488,33 +665,109 @@ wrap_plots(c(estimate_maps, uncertainty_maps), ncol = length(bhf_wave_years)) +
 
 Estimated values and their uncertainties are compared cross-method in the [final workbook](diagnostics.qmd).
 
-## Limitation for binary indicators
+## Composition and context
 
-Although unit-level modelling can stabilise estimates where direct estimates are weak, aggregation using area-level predictor summaries still relies on strong assumptions about population composition. Representing age, sex, and car access using mean adult age, the adult female share, and the adult share with car access can conceal important differences in their joint distribution. Two areas may have similar marginal summaries but very different age–sex–car compositions, leading to similar model-based estimates even when cycling behaviour differs across particular population groups.
+The unit-level model splits each MSOA's estimate into two parts:
 
-This limitation is especially important for a binary outcome modelled using a logistic model (setting `family = "binomial"`). The target is the population-average predicted probability. Substituting area-level predictor summaries to estimate the probability at the average predictor values only is an approximation.
+- **Composition**: the part explained by *who lives there*, that is, the MSOA's mean age, share of women and share of adults with car access, combined with the fitted coefficients.
+- **Context**: the BYM2 area effect, the part that is specific to the *place* once its population mix is accounted for, reflecting, for example, density, infrastructure or distance to services.
 
-::: {.callout-note title="Area summaries and binary outcomes"}
-For **continuous outcomes**, such as commute time in minutes, substituting area-level predictor summaries into a linear model gives the same result as averaging individual predictions:
+Both parts are stable over time in this model, because the predictor summaries come from the Census and the area effect is shared across waves. We compute each from the posterior draws, centre it on the average MSOA, and express it as a percentage difference in minutes per week.
 
-$$
-\bar{x}\beta
-=
-\frac{1}{N}\sum_{i=1}^{N} x_i\beta
-$$
+```{r}
+#| label: bhf-composition-context
+#| code-fold: false
 
-For **binary outcomes**, such as `freq_cyclist` (`1` = yes, `0` = no), the target is the population proportion in the area, or the average predicted probability across individuals. Plugging in area-level summaries instead gives the predicted probability for an “average” individual, so it is only an approximation to the target.
+area_frame <- aggregation_data |>
+  filter(time_id == min(time_id)) |>
+  arrange(area_inla_id)
 
-$$
-\operatorname{logit}^{-1}(\bar{x}\beta)
-\approx
-\frac{1}{N}\sum_{i=1}^{N}
-\operatorname{logit}^{-1}(x_i\beta)
-$$
-:::
+# Composition: predictor summaries x fixed-effect draws
+composition_matrix <- model.matrix(selected_fixed_formula, area_frame)
+composition_draws <- composition_matrix %*%
+  extract_draws(posterior_draws, paste0(colnames(composition_matrix), ":1"))
 
-A poststratification table addresses this limitation by providing population counts for the joint combinations of the relevant predictors. This is the logic of **multilevel regression with poststratification (MRP)**: predict the outcome for each population cell, then aggregate the cell predictions using the corresponding population counts so that the estimate reflects the composition of the target population.
+# Context: BYM2 area effect draws
+context_draws <- extract_draws(
+  posterior_draws,
+  paste0("area_inla_id:", area_frame$area_inla_id)
+)
 
+# Centre each draw on the average MSOA, then summarise
+centre_draws <- \(draws) sweep(draws, 2, colMeans(draws))
+
+composition_context <- area_frame |>
+  select(area_id, msoa_name) |>
+  mutate(
+    composition = apply(centre_draws(composition_draws), 1, median),
+    context = apply(centre_draws(context_draws), 1, median)
+  )
+
+composition_context |>
+  summarise(
+    `SD across MSOAs: composition` = sd(composition),
+    `SD across MSOAs: context` = sd(context),
+    `Correlation` = cor(composition, context)
+  ) |>
+  mutate(across(everything(), ~ round(.x, 3)))
+```
+
+```{r}
+#| label: bhf-composition-context-map
+#| echo: false
+#| fig-width: 16
+#| fig-height: 9
+#| out-width: "100%"
+
+composition_context_long <- composition_context |>
+  pivot_longer(
+    c(composition, context),
+    names_to = "component",
+    values_to = "log_effect"
+  ) |>
+  mutate(percent = 100 * (exp(log_effect) - 1))
+
+component_limit <- max(abs(composition_context_long$percent), na.rm = TRUE)
+
+plot_component <- function(component_name, title) {
+  msoa_boundaries |>
+    left_join(
+      filter(composition_context_long, component == component_name),
+      by = "area_id"
+    ) |>
+    ggplot() +
+    geom_sf(aes(fill = percent), colour = "transparent") +
+    scale_fill_gradient2(
+      low = "#2166ac",
+      mid = "white",
+      high = "#b2182b",
+      midpoint = 0,
+      limits = c(-component_limit, component_limit),
+      labels = label_number(accuracy = 1, suffix = "%"),
+      na.value = missing_fill,
+      name = "Difference from\naverage MSOA"
+    ) +
+    ggtitle(title) +
+    theme_void() +
+    map_text_theme
+}
+
+wrap_plots(
+  plot_component("composition", "Composition (who lives there)") +
+    theme(legend.position = "none"),
+  plot_component("context", "Context (the place)"),
+  ncol = 2
+) +
+  plot_annotation(
+    title = "Composition and context in active travel",
+    subtitle = paste0("Selected model (", bhf_best_model, "); posterior medians"),
+    theme = map_annotation_theme
+  )
+```
+
+Both components are higher in the cities and larger towns, but they differ in size. Context varies more across Wales than composition: once age, sex and car access are accounted for, where people live still makes a large difference to how much they walk or cycle for transport. Composition gives the biggest advantage to MSOAs with young populations and low car ownership, such as central Cardiff and the university town of Aberystwyth. The context map also shows a clear urban--rural pattern, which suggests that area-level characteristics such as population density, not included in this model, could be added as predictors to explain part of the area effect.
+
+The composition part relies on simple summaries of each MSOA's population: its mean age, share of women and share with car access. Age enters the model as a straight line, so the model assumes that active travel changes by the same percentage with every year of age. Capturing a different pattern, such as a sharper decline in older age groups, requires age groups and their population counts within each MSOA, not just the mean age. A poststratification table provides these joint population counts, which is the logic of **multilevel regression with poststratification (MRP)**: predict the outcome for each population cell, then aggregate the cell predictions using the corresponding population counts.
 
 ```{r}
 #| label: bhf-export
@@ -552,10 +805,10 @@ saveRDS(
   ),
   file.path(
     output_path,
-    "freqcyc_posterior_draws_unit_summary.rds"
+    "activetravel_posterior_draws_unit_summary.rds"
   ),
   compress = "xz"
 )
 
-write_csv(final_bhf_results, file.path(output_path, "freqcyc_estimates_bhf.csv"))
+write_csv(final_bhf_results, file.path(output_path, "activetravel_estimates_bhf.csv"))
 ```

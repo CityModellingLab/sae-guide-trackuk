@@ -37,8 +37,8 @@ domain_frame <- read_csv(
 ```{r}
 #| label: direct-plot-config
 #| echo: false
-share_label <- label_percent(accuracy = 1)
-variance_label <- label_number(accuracy = 0.001)
+minutes_label <- label_number(accuracy = 1)
+variance_label <- label_number(accuracy = 0.01)
 missing_fill <- "grey85"
 
 map_text_theme <- theme(
@@ -75,54 +75,58 @@ chart_text_theme <- theme(
 
 {{< include assets/target-estimand.qmd >}}
 
-Direct estimation is the starting point for the SAE workflow. Each area-time estimate, or *MSOA-year cell* in this example, is calculated only from the survey respondents observed in that area and wave. For each *MSOA-year cell*, we calculate a Horvitz--Thompson weighted proportion using the respondent cycling outcome, matched survey weight, survey stratum, MSOA assignment, and wave year.
+Direct estimation is the starting point for the SAE workflow. Each area-time estimate, or *MSOA-year cell* in this example, is calculated only from the survey respondents observed in that area and wave. For each *MSOA-year cell*, we calculate a design-weighted mean of the respondents' log weekly minutes of active travel, using the matched survey weight, survey stratum, MSOA assignment, and wave year.
+
+Active travel minutes are strongly right-skewed, so we work on the log scale. The direct estimate is the weighted mean of log-minutes; exponentiating it gives the *geometric mean* in minutes per week, which we use for reporting. The log-scale estimate and its sampling variance are kept as the inputs for the area-level model.
 
 The output is a transparent survey-based baseline: a direct estimate, sampling variance, and usable sample size for each observed *MSOA-year cell*. These estimates show where the survey evidence is strong, sparse, missing, or unstable, helping us decide whether model-based small area estimation is needed.
 
 ## Prepare survey data
 
-We use a Horvitz–Thompson weighted proportion among usable adult respondents. The cleaned survey microdata input has one row per respondent-wave for the cycling estimand. After filtering, each retained row has a valid binary cycling response, matched weight, MSOA assignment, wave label, and survey stratum:
+We use a design-weighted mean among usable adult respondents. The cleaned survey microdata input has one row per respondent-wave. After filtering, each retained row has a valid active travel response, matched weight, MSOA assignment, wave label, and survey stratum:
 
 | Column | Role |
 |---|---|
 | `area_id` | Estimation area |
 | `time_id` | Survey wave / year |
-| `freq_cyclist` | Binary response:<br>`1` if the adult cycles for transport frequently,<br>`0` otherwise |
+| `active_minutes` | Weekly minutes of active travel:<br>walking or cycling to get somewhere<br>(work, shops, school), not for leisure |
+| `log_active_minutes` | Log of `active_minutes`; the analysis outcome |
 | `weight` | Matched weight |
 | `strata` | Local Authority code |
+
 ```{r}
 #| label: direct-load
 
-survey_bike <- read_csv(
-  file.path(base_path, "clean", "surveyind_freqcyc.csv"),
+survey_at <- read_csv(
+  file.path(base_path, "clean", "data_active_travel.csv"),
   show_col_types = FALSE
 ) |>
-  drop_na(freq_cyclist, weight, area_id, strata)
+  drop_na(log_active_minutes, weight, area_id, strata)|>select(-freq_cyclist)
 
-head(survey_bike)
+head(survey_at)
 ```
 
 ## Calculate direct estimates
 
-`svyby()` computes the weighted share and uncertainty diagnostics for every area-time cell with usable observations. The completed area-by-time grid retains missing cells for later modelling.
+`svyby()` computes the weighted mean of log-minutes and its uncertainty for every area-time cell with usable observations. We then back-transform the estimate and its 95% confidence limits to minutes per week. The completed area-by-time grid retains missing cells for later modelling.
 
 ```{r}
 #| label: direct-estimate
 #| code-fold: false
 
 # Define survey design
-bike_design <- svydesign(
+at_design <- svydesign(
   ids = ~1,
   strata = ~strata,
   weights = ~weight,
-  data = survey_bike
+  data = survey_at
 )
 
-# Calculate direct estimate and uncertainty
-direct_bike_estimates <- svyby(
-  formula = ~freq_cyclist,
+# Calculate direct estimate (log scale) and uncertainty
+direct_at_estimates <- svyby(
+  formula = ~log_active_minutes,
   by = ~area_id + time_id,
-  design = bike_design,
+  design = at_design,
   FUN = svymean,
   vartype = "se",
   na.rm = TRUE,
@@ -132,31 +136,34 @@ direct_bike_estimates <- svyby(
   transmute(
     area_id,
     time_id,
-    direct_estimate = freq_cyclist,
-    variance = se^2
+    direct_estimate = log_active_minutes,   # mean of log-minutes
+    variance = se^2,                        # sampling variance (log scale)
+    geo_mean_minutes = exp(direct_estimate),
+    lower_minutes = exp(direct_estimate - 1.96 * se),
+    upper_minutes = exp(direct_estimate + 1.96 * se)
   )
 
 # Calculate sample size per area-time cell
-direct_bike_counts <- survey_bike |>
+direct_at_counts <- survey_at |>
   group_by(area_id, time_id) |>
   summarise(n = n(), .groups = "drop")
 
 # Join together
-direct_bike <- domain_frame |>
-  left_join(direct_bike_estimates, by = c("area_id", "time_id")) |>
-  left_join(direct_bike_counts, by = c("area_id", "time_id")) |>
+direct_at <- domain_frame |>
+  left_join(direct_at_estimates, by = c("area_id", "time_id")) |>
+  left_join(direct_at_counts, by = c("area_id", "time_id")) |>
   mutate(n = replace_na(n, 0L))
 
-head(direct_bike)
+head(direct_at)
 ```
 
 ## Assess precision and coverage
 
 Direct estimation provides a useful starting point because it makes three limitations visible:
 
-- **Uneven coverage:** The number of usable observations varies across survey waves and MSOAs, leaving some area-time cells with much less direct evidence than others.
+- **Uneven coverage:** The number of usable observations varies across survey waves and MSOAs, leaving some area-time cells with much less direct evidence than others, and a few with none.
 - **Unstable area estimates over time:** For some MSOAs, direct estimates change sharply between waves, which may reflect real change or simply sampling noise.
-- **Invalid variances:** Since `freq_cyclist` is a binary indicator, all respondents in an area with a small sample size may give the same response. The estimated sampling variance is then zero, incorrectly suggesting that the prevalence estimate has no uncertainty. For all intents and purposes, these small-area estimates are unusable for further analysis.
+- **Invalid or unreliable variances:** A single respondent says nothing about how much active travel varies within an area, so most MSOA-years with only one respondent get an estimated sampling variance of zero, incorrectly suggesting that the estimate has no uncertainty. These estimates are unusable for further analysis. More generally, with only a handful of respondents in many cells, the variances rest on very few observations, and area-level models usually treat them as known.
 
 ```{r}
 #| label: direct-map
@@ -166,9 +173,14 @@ Direct estimation provides a useful starting point because it makes three limita
 #| out-width: "100%"
 #| fig-align: "center"
 
+# Common colour limits across waves; extreme values are shown at the
+# ends of the scale so a few outlying cells do not flatten the maps
+minutes_limits <- quantile(direct_at$geo_mean_minutes, c(0.01, 0.99), na.rm = TRUE)
+variance_limits <- c(0, quantile(direct_at$variance, 0.99, na.rm = TRUE))
+
 # Plotting functions
 base_map <- function(wave) {
-  wave_direct <- direct_bike[direct_bike[["time_id"]] == wave, ]
+  wave_direct <- direct_at[direct_at[["time_id"]] == wave, ]
 
   wave_data <- msoa_boundaries |>
     left_join(wave_direct, by = "area_id")
@@ -181,21 +193,16 @@ base_map <- function(wave) {
 plot_estimate <- function(wave) {
   base_map(wave) +
     geom_sf(
-      aes(
-        fill = if_else(
-          is.na(direct_estimate) | direct_estimate == 0,
-          NA_real_,
-          direct_estimate
-        )
-      ),
+      aes(fill = geo_mean_minutes),
       colour = "transparent"
     ) +
     scale_fill_viridis_c(
       option = "magma",
-      limits = c(0, 1),
-      labels = share_label,
+      limits = minutes_limits,
+      oob = squish,
+      labels = minutes_label,
       na.value = missing_fill,
-      name = "Share"
+      name = "Minutes\nper week"
     )
 }
 
@@ -209,9 +216,10 @@ plot_uncertainty <- function(wave) {
       palette = "Oranges",
       direction = 1,
       na.value = missing_fill,
-      limits = c(0, max(direct_bike$variance, na.rm = TRUE)),
+      limits = variance_limits,
+      oob = squish,
       labels = variance_label,
-      name = "Variance"
+      name = "Variance\n(log scale)"
     )
 }
 
@@ -237,19 +245,19 @@ diagnostic_panel <- wrap_plots(
   ncol = 3, nrow = 2
 ) +
   plot_annotation(
-    title = "Share of adults who cycle for transport frequently",
+    title = "Weekly minutes of active travel (geometric mean)",
     subtitle = "Domains with invalid/missing estimates or sampling variances in grey",
     theme = map_annotation_theme
   )
 
-direct_summary_by_wave <- direct_bike |>
+direct_summary_by_wave <- direct_at |>
   group_by(time_id) |>
   summarise(
     `Usable observations` = sum(n),
     `Median sample size` = median(n),
     `MSOAs without direct estimates` = sum(is.na(direct_estimate)),
-    `MSOAs without variance` = sum(is.na(variance)),
-    `MSOAs with invalid estimates` = sum(variance == 0, na.rm = TRUE),
+    `MSOAs with invalid (zero) variance` = sum(variance == 0, na.rm = TRUE),
+    `MSOAs with fewer than 5 respondents` = sum(n < 5),
     .groups = "drop"
   ) |>
   rename(Wave = time_id)
@@ -263,14 +271,14 @@ Sparse and uneven survey coverage at the target MSOA-year scale limits how far d
 Two model-based options follow:
 
 - **Area-level SAE** stabilises direct MSOA-year estimates using sampling variances to control how much weight each direct estimate receives (Fay--Herriot model).
-- **Unit-level SAE** estimates the individual outcome from survey microdata and aggregates predictions to target MSOA-years.
+- **Unit-level SAE** models the individual outcome from survey microdata and aggregates predictions to target MSOA-years.
 
-The choice between area-level and unit-level modelling should depend on the quality of the direct estimates and sampling variances as model inputs, and whether the survey microdata contain unit-level predictors that explain variation in the `freq_cyclist` binary indicator. 
+The choice between area-level and unit-level modelling should depend on the quality of the direct estimates and sampling variances as model inputs, and whether the survey microdata contain unit-level predictors that explain variation in log active travel minutes.
 
-In this example, the summary points to important limitations for area-level modelling since there are many domains with invalid variances. Nonetheless, we still fit an [area-level model](area-sae-fh.qmd) at the next workbook first to show how much stabilisation is possible from direct-estimate inputs before moving to [unit-level modelling](unit-sae-summ.qmd).
+In this example, direct estimates are available for almost every MSOA-year, but a small number have invalid (zero) variances and many more rest on fewer than five respondents, so their variances are themselves uncertain. This is a milder problem than with a rare binary outcome, but it still limits area-level modelling. We first fit an [area-level model](area-sae-fh.qmd) in the next workbook to show how much stabilisation is possible from direct-estimate inputs, before moving to [unit-level modelling](unit-sae-summ.qmd).
 
 ```{r}
 #| label: direct-export
 #| include: false
-write_csv(direct_bike, file.path(output_path, "freqcyc_estimates_direct.csv"))
+write_csv(direct_at, file.path(output_path, "activetravel_estimates_direct.csv"))
 ```

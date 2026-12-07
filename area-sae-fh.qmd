@@ -43,8 +43,8 @@ variance_label <- label_number(accuracy = 0.0001)
 missing_fill <- "grey85"
 diverging_low <- "#2166ac"
 diverging_high <- "#b2182b"
-share_label <- label_percent(accuracy = 0.1)
-pp_label <- label_number(accuracy = 0.1, scale = 100, suffix = " pp")
+minutes_label <- label_number(accuracy = 1)
+minutes_ci_label <- label_number(accuracy = 1, suffix = " min")
 
 map_text_theme <- theme(
   plot.title.position = "plot",
@@ -76,13 +76,13 @@ chart_text_theme <- theme(
   legend.text = element_text(size = 12)
 )
 ```
-The previous direct-estimation results show that survey coverage is often too sparse and uneven to support reliable MSOA-year estimates of frequent cycling behaviour on their own. Once a model-based approach is needed, area-level SAE is a logical next step because it builds directly on the direct estimates already produced, modelling these estimates with their sampling variances and area-level auxiliary data to improve precision while retaining the survey evidence.
+The previous direct-estimation results show that survey coverage is often too sparse and uneven to support reliable MSOA-year estimates of active travel on their own. Once a model-based approach is needed, area-level SAE is a logical next step because it builds directly on the direct estimates already produced, modelling these estimates with their sampling variances and area-level auxiliary data to improve precision while retaining the survey evidence.
 
 ## Estimation approach {.unnumbered}
 
 {{< include assets/target-estimand.qmd >}}
 
-In a Fay--herriot style area-level SAE model, each direct estimate for an *MSOA--year* cell is treated as a noisy measurement of the underlying frequent-cycling rate. Its sampling variance determines how much weight the model gives to the local survey evidence.
+In a Fay--Herriot style area-level SAE model, each direct estimate for an *MSOA--year* cell is treated as a noisy measurement of the underlying area mean of log weekly active travel minutes. Its sampling variance determines how much weight the model gives to the local survey evidence. The model works on the log scale throughout; estimates are back-transformed to geometric means in minutes per week only for reporting.
 
 The model combines MSOA-level predictors (average age, population density, share of residents with access to a car, etc.) with spatial and temporal random effects to share information across areas and survey years. Where direct evidence is strong, the estimate remains close to the direct estimate. Where it is weak or unavailable, the estimate relies more heavily on the predictors and random effects.
 
@@ -93,13 +93,13 @@ We start from generated direct estimates and raw area predictors, which will be 
 ```{r}
 #| label: fh-load-direct
 
-direct_bike <- read_csv(
-  file.path(output_path, "freqcyc_estimates_direct.csv"),
+direct_at <- read_csv(
+  file.path(output_path, "activetravel_estimates_direct.csv"),
   show_col_types = FALSE
 ) |>
   select(area_id, msoa_name, time_id, direct_estimate, variance, n)
 
-head(direct_bike)
+head(direct_at)
 ```
 
 ```{r}
@@ -121,26 +121,34 @@ area_predictors <- read_csv(
 head(area_predictors)
 ```
 
-The missing or zero sampling variances of direct estimates need to be handled, because this controls how much weight each direct estimate receives in the area-level model.
+The sampling variances of the direct estimates need attention, because they control how much weight each direct estimate receives in the area-level model, which treats them as known.
 
-- For area-time cells without a direct estimate or variance, we assign the maximum observed positive sampling variance, signalling high uncertainty. Their estimates will be determined by the model predictions.
-- Because the outcome is binary (`1` for cycling frequently, `0` otherwise), very small samples can produce a variance of `0` when all sampled respondents give the same response. We also assign these cells the maximum observed positive sampling variance.
+- A single respondent gives no information about variation within an area, so every cell with only one respondent has an estimated sampling variance of `0`.
+- In cells with two or three respondents, the variance rests on so few values that it can be close to zero by chance, when respondents happen to report similar minutes. The model would then treat a very uncertain estimate as almost exact.
+- Cells without respondents have no direct estimate or variance at all.
+
+We therefore *smooth* the sampling variances. For a mean, the sampling variance is roughly a constant (the variance of log-minutes between people, multiplied by the design effect) divided by the sample size. We estimate this constant as the median of the variance multiplied by the sample size across well-sampled cells (five or more respondents), and divide it by each cell's sample size. Cells without respondents receive the constant itself, the variance of a single respondent, signalling high uncertainty; their estimates will be determined by the model predictions.
 
 ```{r}
 #| label: fh-variance
 #| code-fold: false
 
-max_variance <- max(direct_bike$variance[direct_bike$variance > 0], na.rm = TRUE)
+well_sampled <- with(
+  direct_at,
+  !is.na(variance) & variance > 1e-8 & n >= 5
+)
+variance_constant <- median(
+  direct_at$variance[well_sampled] * direct_at$n[well_sampled]
+)
 
-direct_bike <- direct_bike |>
+direct_at <- direct_at |>
   mutate(
-    adj_variance = case_when(
-      is.na(direct_estimate) ~ max_variance,
-      is.na(variance) ~ max_variance,
-      variance <= 1e-8 ~ max_variance,
-      TRUE ~ variance
-    )
+    adj_variance = if_else(n > 0, variance_constant / n, variance_constant),
+    # inverse variance, used as INLA's `scale`; it must be a column of the data
+    inv_adj_variance = 1 / adj_variance
   )
+
+summary(direct_at$adj_variance)
 ```
 
 Finally, we assemble the modelling data for `R-INLA` by combining the direct estimates with the area predictors and the imported numeric indices for the temporal and spatial effects.
@@ -155,7 +163,7 @@ area_index <- domain_frame |>
 time_index <- domain_frame |>
   distinct(time_id, time_inla_id)
 
-model_data <- direct_bike |>
+model_data <- direct_at |>
   left_join(area_predictors, by = "area_id") |>
   left_join(area_index, by = "area_id") |>
   left_join(time_index, by = "time_id") |>
@@ -166,22 +174,9 @@ head(model_data)
 
 ## Fit and evaluate models
 
-Each model uses the direct estimate as the response. The sampling variance from the direct estimation is passed to `R-INLA` as known observation-level uncertainty, so cells with noisy direct estimates receive less weight. We define these model specifications and fit each one to the direct estimates using `R-INLA`.
-
-| Model | Name | Specifications |
-|---|---|---|
-| M0 | +iid | Independent, unstructured area effects; no temporal effect or spatial smoothing. |
-| M1 | +TempSpatial | Temporal and spatial effect |
-| M2 | +AvgAge | M1 plus mean adult age |
-| M3 | +PopdensCaraccess | M2 plus population density and share of adults with car access |
+Each model uses the direct estimate as the response. The smoothed sampling variance is passed to `R-INLA` as known observation-level uncertainty, so cells with noisy direct estimates receive less weight. We build the analysis in two steps: first, we fit spatial models to each survey year separately, to see what spatial smoothing contributes on its own; then we pool the three years in a spatio-temporal model and add area-level predictors.
 
 The choice of spatial and temporal models should reflect assumptions about how residual variation is structured across space and time.
-
-| Temporal model | Description |
-|---|---|
-| `rw1` | First-order random walk: smooths neighbouring time periods. |
-| `rw2` | Second-order random walk: smooths changes in the trend over longer time series. |
-| `ar1` | Autoregressive effect: assumes correlation decays with time distance, so closer years are more similar than distant years. |
 
 | Spatial model | Description |
 |---|---|
@@ -190,7 +185,197 @@ The choice of spatial and temporal models should reflect assumptions about how r
 | `bym` | Combines a structured Besag component with an unstructured `iid` component. |
 | `bym2` | A reparameterised BYM model with a mixing parameter, `phi`, which represents the proportion of residual variation that is spatially structured. |
 
-With only three survey years, `rw1` is suitable because it smooths neighbouring waves. Spatially, `bym2` is appropriate because it allows the model to borrow strength from neighbouring MSOAs while still capturing unstructured local variability.
+| Temporal model | Description |
+|---|---|
+| `rw1` | First-order random walk: smooths neighbouring time periods. |
+| `rw2` | Second-order random walk: smooths changes in the trend over longer time series. |
+| `ar1` | Autoregressive effect: assumes correlation decays with time distance, so closer years are more similar than distant years. |
+
+The random-effect variances are given penalised-complexity (PC) priors, which favour a simpler model unless the data support more variation. For every effect we set the probability that its standard deviation exceeds 0.5 on the log-minutes scale to 0.01. A standard deviation of 0.5 corresponds to differences of about 65%, more than is plausible between survey waves or between MSOAs, but well above the values the data suggest. For the BYM2 mixing parameter we use the standard prior $P(\phi < 0.5) = 2/3$. These weakly informative priors also stabilise the temporal effect, which is estimated from only three waves.
+
+All models are fitted with the same helper function, which takes a model formula and the data to fit it to.
+
+```{r}
+#| label: fh-fit-function
+#| code-fold: false
+
+# Penalised-complexity (PC) priors for the random effects:
+# P(SD > 0.5) = 0.01 on the log-minutes scale, and P(phi < 0.5) = 2/3 for BYM2
+prior_prec <- list(prec = list(prior = "pc.prec", param = c(0.5, 0.01)))
+prior_bym2 <- list(
+  prec = list(prior = "pc.prec", param = c(0.5, 0.01)),
+  phi = list(prior = "pc", param = c(0.5, 2 / 3))
+)
+
+fit_fh_model <- function(formula, data = model_data) {
+  inla(
+    formula = formula,
+    family = "gaussian",
+    data = data,
+    scale = inv_adj_variance,
+    control.family = list(
+      hyper = list(
+        prec = list(initial = 0, fixed = TRUE)
+      )
+    ),
+    control.predictor = list(compute = TRUE),
+    control.compute = list(waic = TRUE, config = TRUE)
+  )
+}
+```
+
+:::{.callout-note}
+When fitting area-level SAE models with `R-INLA`, these arguments are needed:
+
+- `control.predictor = list(compute = TRUE)` returns fitted values for every row. In an area-level model, these are the estimates for each area-time row.
+- `scale` passes the inverse sampling variance, so less precise direct estimates get smoothed more.
+- `control.family` fixes the Gaussian residual precision because the direct-estimate variances already provide the uncertainty.
+- `control.compute = list(waic = TRUE, config = TRUE)` requests WAIC for comparing model fit and stores the configuration needed for posterior sampling.
+:::
+
+Model fit is compared with `WAIC` (Widely Applicable Information Criterion), a global predictive-fit measure returned by `R-INLA`. Lower values indicate better expected prediction after penalising model complexity.
+
+**Step 1: Spatial smoothing, one year at a time.** We first fit two models to each survey year separately, with no predictors and no temporal effect:
+
+- **`iid`**: each MSOA has its own random effect, independent of every other MSOA. A sparsely sampled MSOA is pulled towards the Wales-wide mean for that year.
+- **`bym2`**: the area effect combines a spatially structured component with an unstructured one. A sparsely sampled MSOA is pulled towards its *neighbours* as well as the overall mean.
+
+Comparing the two shows whether borrowing strength from neighbouring MSOAs improves on treating every MSOA as unrelated.
+
+```{r}
+#| label: fh-yearly-fit
+#| code-fold: false
+
+yearly_formulas <- list(
+  iid = direct_estimate ~
+    f(area_inla_id, model = "iid", hyper = prior_prec),
+  bym2 = direct_estimate ~
+    f(area_inla_id, model = "bym2", graph = spatial_graph, scale.model = TRUE,
+      hyper = prior_bym2)
+)
+
+wave_years <- sort(unique(model_data$time_id))
+
+yearly_fits <- expand_grid(
+  time_id = wave_years,
+  spatial = names(yearly_formulas)
+) |>
+  mutate(
+    fit = map2(
+      time_id, spatial,
+      \(yr, sp) fit_fh_model(
+        yearly_formulas[[sp]],
+        data = filter(model_data, time_id == yr)
+      )
+    )
+  )
+```
+
+For each year and model, we report WAIC, the effective number of parameters (`p_eff`, a measure of model flexibility), the average posterior standard deviation of the estimates (on the log scale), and, for `bym2`, the posterior median of `phi`.
+
+```{r}
+#| label: fh-yearly-compare
+
+get_phi <- function(fit) {
+  hyper <- fit$summary.hyperpar
+  phi_row <- str_detect(rownames(hyper), "Phi")
+  if (any(phi_row)) hyper[phi_row, "0.5quant"] else NA_real_
+}
+
+yearly_summary <- yearly_fits |>
+  transmute(
+    Wave = time_id,
+    Model = spatial,
+    WAIC = map_dbl(fit, \(f) f$waic$waic),
+    p_eff = map_dbl(fit, \(f) f$waic$p.eff),
+    `Mean posterior SD` = map_dbl(fit, \(f) mean(f$summary.fitted.values$sd)),
+    phi = map_dbl(fit, get_phi)
+  ) |>
+  mutate(across(where(is.double) & !Wave, ~ round(.x, 3)))
+
+yearly_summary
+```
+
+The maps below show, for each wave, the direct estimates (top row), the `iid` estimates (middle row) and the `bym2` estimates (bottom row), on a common colour scale.
+
+```{r}
+#| label: fh-yearly-map
+#| echo: false
+#| fig-width: 16
+#| fig-height: 22
+#| out-width: "100%"
+
+yearly_estimates <- yearly_fits |>
+  mutate(
+    estimates = map2(fit, time_id, \(fit, yr) {
+      tibble(
+        area_id = filter(model_data, time_id == yr)$area_id,
+        minutes = exp(fit$summary.fitted.values$mean)
+      )
+    })
+  ) |>
+  select(time_id, spatial, estimates) |>
+  unnest(estimates) |>
+  bind_rows(
+    model_data |>
+      transmute(time_id, spatial = "Direct", area_id, minutes = exp(direct_estimate))
+  )
+
+yearly_limits <- quantile(yearly_estimates$minutes, c(0.01, 0.99), na.rm = TRUE)
+
+plot_yearly_estimate <- function(model_name, wave) {
+  msoa_boundaries |>
+    left_join(
+      filter(yearly_estimates, spatial == model_name, time_id == wave),
+      by = "area_id"
+    ) |>
+    ggplot() +
+    geom_sf(aes(fill = minutes), colour = "transparent") +
+    scale_fill_viridis_c(
+      option = "magma",
+      limits = yearly_limits,
+      oob = squish,
+      labels = minutes_label,
+      na.value = missing_fill,
+      name = "Minutes\nper week"
+    ) +
+    theme_void() +
+    map_text_theme
+}
+
+yearly_rows <- c(Direct = "Direct", iid = "iid", bym2 = "bym2")
+
+yearly_maps <- list()
+for (r in seq_along(yearly_rows)) {
+  for (w in seq_along(wave_years)) {
+    p <- plot_yearly_estimate(yearly_rows[[r]], wave_years[w])
+    if (r == 1) p <- p + ggtitle(wave_years[w])
+    if (w == 1) p <- p + ylab(names(yearly_rows)[r])
+    if (w < length(wave_years)) p <- p + theme(legend.position = "none")
+    yearly_maps <- c(yearly_maps, list(p))
+  }
+}
+
+wrap_plots(yearly_maps, ncol = length(wave_years)) +
+  plot_annotation(
+    title = "Direct, iid and bym2 estimates by wave",
+    subtitle = "Each wave fitted on its own; no predictors",
+    theme = map_annotation_theme
+  )
+```
+
+Both models smooth the noisy direct estimates, but in different ways. The `iid` model pulls sparsely sampled MSOAs towards the Wales-wide mean, so much of the geographical pattern fades along with the noise. The `bym2` model pulls them towards their neighbours instead, so the broad urban--rural pattern survives the smoothing. WAIC favours `bym2` in every year, and most clearly in the sparsest wave (2023), where local evidence is weakest and information from neighbours matters most. The estimated `phi` indicates that most of the area-level variation is spatially structured, which is why borrowing from neighbours pays off.
+
+**Step 2: Spatio-temporal models with predictors.** Fitting each year separately ignores the fact that the same MSOAs are observed three times. We now pool the three waves in one model, with a `rw1` temporal effect and a `bym2` spatial effect, and then add area-level predictors in stages.
+
+| Model | Name | Specifications |
+|---|---|---|
+| M0 | +iid | Independent, unstructured area effects; no temporal effect or spatial smoothing. |
+| M1 | +TempSpatial | Temporal (`rw1`) and spatial (`bym2`) effects |
+| M2 | +AvgAge | M1 plus mean adult age |
+| M3 | +PopdensCaraccess | M2 plus population density and share of adults with car access |
+
+With only three survey years, `rw1` is suitable because it smooths neighbouring waves. Spatially, `bym2` lets the model borrow strength from neighbouring MSOAs while still capturing unstructured local variability, as Step 1 showed.
 
 ```{r}
 #| label: fh-specs
@@ -199,7 +384,8 @@ With only three survey years, `rw1` is suitable because it smooths neighbouring 
 m0_formula <- direct_estimate ~
   f(
     area_inla_id,
-    model = "iid"
+    model = "iid",
+    hyper = prior_prec
   )
 
 m1_formula <- direct_estimate ~
@@ -207,15 +393,17 @@ m1_formula <- direct_estimate ~
     area_inla_id,
     model = "bym2",
     graph = spatial_graph,
-    scale.model = TRUE
+    scale.model = TRUE,
+    hyper = prior_bym2
   ) +
   f(
-    time_inla_id, 
-    model = "rw1", 
-    scale.model = TRUE
+    time_inla_id,
+    model = "rw1",
+    scale.model = TRUE,
+    hyper = prior_prec
   )
 
-m2_formula <- update(m1_formula, . ~ . + 
+m2_formula <- update(m1_formula, . ~ . +
   z_age_adult_mean
 )
 
@@ -236,35 +424,8 @@ model_formulas <- list(
 #| label: fh-fit
 #| code-fold: false
 
-fit_fh_model <- function(formula) {
-  inla(
-    formula = formula,
-    family = "gaussian",
-    data = model_data,
-    scale = 1 / model_data$adj_variance,
-    control.family = list(
-      hyper = list(
-        prec = list(initial = 0, fixed = TRUE)
-      )
-    ),
-    control.predictor = list(compute = TRUE),
-    control.compute = list(waic = TRUE, config = TRUE)
-  )
-}
-
 fh_fits <- lapply(model_formulas, fit_fh_model)
 ```
-
-:::{.callout-note}
-When fitting area-level SAE models with `R-INLA`, these arguments are needed:
-
-- `control.predictor = list(compute = TRUE)` returns fitted values for every row. In an area-level model, these are the estimates for each area-time row.
-- `scale` passes the inverse sampling variance, so less precise direct estimates get smoothed more.
-- `control.family` fixes the Gaussian residual precision because the direct-estimate variances already provide the uncertainty.
-- `control.compute = list(waic = TRUE, config = TRUE)` requests WAIC for comparing model fit and stores the configuration needed for posterior sampling.
-:::
-
-Model fit is compared with `WAIC` (Widely Applicable Information Criterion), a global predictive-fit measure returned by `R-INLA`. Lower values indicate better expected prediction after penalising model complexity.
 
 ```{r}
 #| label: fh-waic
@@ -288,7 +449,74 @@ fh_selected_fit <- fh_fits[[fh_best_model]]
 cat("Best fitted model spec:", fh_best_model)
 ```
 
-Based on this comparison, M2, which includes average MSOA age, performs best. This suggests that differences in the age profile of MSOAs explain much of the variation in the direct estimates, and that adding car access or population density provides little additional improvement in model fit.
+Based on this comparison, M3, which adds population density and the share of adults with car access, performs best. This suggests that, beyond the age profile of MSOAs, how urban an area is helps explain variation in the direct estimates of active travel.
+
+For the *spatial and temporal random effects*, `R-INLA` also estimates hyperparameters that describe the residual variation and how it is structured across time and space. We look at them for the selected model.
+
+- `tau` is the precision of a random effect, or the inverse of its variance. For readability we convert it to a standard deviation on the log-minutes scale, $1/\sqrt{\tau}$: a larger SD means more residual variation in that component.
+- `phi` is the BYM2 mixing parameter for the area random effect. It describes how much of the residual area effect is spatially structured. A `phi` above `0.5` means the remaining area differences are mostly shared with neighbouring MSOAs; below `0.5`, they are mostly local.
+
+```{r}
+#| label: fh-hyper
+
+# Precisions are shown as standard deviations, SD = 1 / sqrt(tau). The
+# transformation is monotone (and decreasing), so the posterior median and
+# 95% interval convert exactly. Posterior means do not convert, and for
+# skewed posteriors (e.g. a temporal effect with only three waves) they can
+# fall outside the interval, so we report medians.
+fh_selected_fit$summary.hyperpar |>
+  as_tibble(rownames = "parameter") |>
+  filter(str_detect(parameter, "time_inla_id|area_inla_id|Phi")) |>
+  mutate(is_precision = str_starts(parameter, "Precision")) |>
+  transmute(
+    parameter = str_replace(parameter, "^Precision for", "SD of"),
+    median = if_else(is_precision, 1 / sqrt(`0.5quant`), `0.5quant`),
+    lower = if_else(is_precision, 1 / sqrt(`0.975quant`), `0.025quant`),
+    upper = if_else(is_precision, 1 / sqrt(`0.025quant`), `0.975quant`)
+  ) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+```
+
+The temporal effects themselves are easier to read than their precision. Because the model is on the log scale, each wave's effect converts to a percentage difference in geometric mean minutes relative to the average across waves.
+
+```{r}
+#| label: fh-time-effects
+
+# Use M1 if the selected model has no temporal effect (e.g. M0)
+time_effect_fit <- if (!is.null(fh_selected_fit$summary.random$time_inla_id)) {
+  fh_selected_fit
+} else {
+  fh_fits[["M1 +TempSpatial"]]
+}
+
+time_effect_fit$summary.random$time_inla_id |>
+  as_tibble() |>
+  transmute(
+    Wave = wave_years[ID],
+    Effect = round(mean, 3),
+    Lower = round(`0.025quant`, 3),
+    Upper = round(`0.975quant`, 3),
+    `% vs average` = round(100 * (exp(mean) - 1), 1)
+  )
+```
+
+The temporal effect shows a gentle increase in active travel across the three waves, which the `rw1` term captures while keeping the waves distinct rather than pooling them into a single period. With only three time points, the temporal SD is estimated with considerable uncertainty, so the wave effects themselves are more informative. For the spatial term, part of the urban--rural pattern that the `bym2` effect captured in Step 1 is now explained by population density, so the remaining area variation is smaller. A `phi` that is still well above zero indicates that some of the remaining differences are shared between neighbouring MSOAs.
+
+Even when a model is selected by WAIC, it is worth checking what each predictor contributes rather than relying on global fit alone, particularly when predictors are correlated with one another. We therefore inspect the coefficients from M3.
+
+```{r}
+#| label: fh-m3-fixed
+fh_fits[["M3 +PopdensCaraccess"]]$summary.fixed |>
+  as_tibble(rownames = "term") |>
+  transmute(
+    term,
+    mean,
+    lower = `0.025quant`,
+    upper = `0.975quant`
+  )
+```
+
+The M3 coefficients indicate that population density has the clearest association: more densely populated MSOAs have higher active travel, with a credible interval that excludes zero. Average adult age and the share of adults with car access have small negative coefficients, but their credible intervals are close to or include zero. These three predictors are strongly correlated with one another (urban MSOAs are younger and have lower car access), so once density is included, age and car access add little independent information at the area level. Because the model is on the log scale, a coefficient $\beta$ corresponds to a $100 \times (e^{\beta} - 1)\%$ difference in geometric mean minutes per one-standard-deviation increase in the predictor.
 
 ## Estimation with posterior draws
 
@@ -339,17 +567,25 @@ predict_from_draws <- function(posterior_draws, prediction_data, fixed_term_form
     time_draws[match(prediction_data$time_inla_id, time_ids), ]
 }
 
+# Fixed-effect terms of the selected model (so this works whichever model wins)
+selected_terms <- setdiff(rownames(fh_selected_fit$summary.fixed), "(Intercept)")
+selected_fixed_formula <- if (length(selected_terms) > 0) {
+  reformulate(selected_terms)
+} else {
+  ~ 1
+}
+
 prediction_draws <- predict_from_draws(
   posterior_draws,
   model_data,
-  ~ z_age_adult_mean
+  selected_fixed_formula
 )
 ```
 
 ::: {.callout-note}
 ## Alternative: extract predictions directly from `R-INLA`
 
-In the code above, for each posterior draw, we construct predictions for each MSOA-year from the fixed and random effects manually. `R-INLA` performs the same calculation during model fitting, and `control.predictor = list(compute = TRUE)` retains the resulting linear predictors as `Predictor:` values. Because the model uses an identity link---i.e., no conversion is applied, a fitted value of 0.08 represents an 8% prevalence---the prediction draws can therefore be extracted directly:
+In the code above, for each posterior draw, we construct predictions for each MSOA-year from the fixed and random effects manually. `R-INLA` performs the same calculation during model fitting, and `control.predictor = list(compute = TRUE)` retains the resulting linear predictors as `Predictor:` values. Because the model uses an identity link---i.e., no conversion is applied, a fitted value of 4.0 is a mean of 4.0 on the log-minutes scale---the prediction draws can therefore be extracted directly:
 
 ```{r}
 #| label: fh-predict-alternative
@@ -363,24 +599,32 @@ prediction_draws <- sapply(
 ```
 :::
 
-The matrix `prediction_draws` has one MSOA-year estimate per row and one posterior draw per column. Posterior means, variances, and 95% credible intervals are computed directly from this draw matrix.
+The matrix `prediction_draws` has one MSOA-year estimate per row and one posterior draw per column, on the log-minutes scale. Posterior means, variances, and 95% credible intervals are computed directly from this draw matrix. For reporting, each draw is exponentiated first, which gives the posterior distribution of the geometric mean in minutes per week; its intervals are then simply the exponentiated log-scale intervals.
 
 ```{r}
 #| label: fh-results
 #| code-fold: false
 
+minutes_draws <- exp(prediction_draws)
+
 final_fh_results <- model_data |>
   select(area_id, time_id) |>
   bind_cols(
     tibble(
+      # log scale: comparable with the direct estimates and their variances
       fh_estimate = rowMeans(prediction_draws),
       fh_variance = apply(prediction_draws, 1, var),
       fh_lower = apply(prediction_draws, 1, quantile, probs = 0.025, names = FALSE),
-      fh_upper = apply(prediction_draws, 1, quantile, probs = 0.975, names = FALSE)
+      fh_upper = apply(prediction_draws, 1, quantile, probs = 0.975, names = FALSE),
+      # minutes per week (geometric mean): for reporting and maps
+      fh_minutes = apply(minutes_draws, 1, median),
+      fh_lower_minutes = exp(fh_lower),
+      fh_upper_minutes = exp(fh_upper)
     )
   ) |>
   mutate(
-    fh_ci_width = fh_upper - fh_lower
+    fh_ci_width = fh_upper - fh_lower,
+    fh_ci_width_minutes = fh_upper_minutes - fh_lower_minutes
   )
 
 head(final_fh_results)
@@ -395,21 +639,21 @@ head(final_fh_results)
 
 final_fh_map_data <- msoa_boundaries |>
   left_join(final_fh_results, by = "area_id")
-fh_estimate_limits <- range(final_fh_results$fh_estimate, na.rm = TRUE)
-fh_ci_width_limits <- c(0, max(final_fh_results$fh_ci_width, na.rm = TRUE))
+fh_estimate_limits <- range(final_fh_results$fh_minutes, na.rm = TRUE)
+fh_ci_width_limits <- c(0, max(final_fh_results$fh_ci_width_minutes, na.rm = TRUE))
 fh_wave_years <- sort(unique(final_fh_results$time_id))
 
 plot_fh_estimate <- function(wave) {
   final_fh_map_data |>
     filter(time_id == wave) |>
     ggplot() +
-    geom_sf(aes(fill = fh_estimate), colour = "transparent") +
+    geom_sf(aes(fill = fh_minutes), colour = "transparent") +
     scale_fill_viridis_c(
       option = "magma",
       limits = fh_estimate_limits,
-      labels = share_label,
+      labels = minutes_label,
       na.value = missing_fill,
-      name = "Share"
+      name = "Minutes\nper week"
     ) +
     ggtitle(wave) +
     theme_void() +
@@ -420,12 +664,12 @@ plot_fh_ci_width <- function(wave) {
   final_fh_map_data |>
     filter(time_id == wave) |>
     ggplot() +
-    geom_sf(aes(fill = fh_ci_width), colour = "transparent") +
+    geom_sf(aes(fill = fh_ci_width_minutes), colour = "transparent") +
     scale_fill_distiller(
       palette = "Oranges",
       direction = 1,
       limits = fh_ci_width_limits,
-      labels = pp_label,
+      labels = minutes_ci_label,
       na.value = missing_fill,
       name = "95% CI width"
     ) +
@@ -449,7 +693,7 @@ for (i in seq_len(length(fh_wave_years) - 1)) {
 
 wrap_plots(c(fh_estimate_maps, fh_uncertainty_maps), ncol = length(fh_wave_years)) +
   plot_annotation(
-    title = "Share of adults who cycle for transport frequently",
+    title = "Weekly minutes of active travel (geometric mean)",
     subtitle = paste0("Selected model (", fh_best_model, ") and 95% CI width"),
     theme = map_annotation_theme
   )
@@ -461,233 +705,89 @@ Estimated values and their uncertainties are compared cross-method in the [final
 
 ## Further analysis
 
-We can compare how the direct estimate for each MSOA is handled by the baseline area-level model (M1) with only the temporal-spatial random effects and no predictors to understand area-level smoothing. Area-time cells with high sampling variance contain less reliable local information, so M1 pulls them more strongly toward the temporal-spatial model prediction. 
+The core idea of the Fay--Herriot model is that it trusts each direct estimate according to how much survey evidence lies behind it. The plot below compares each MSOA-year's direct estimate with its estimate from the selected model. Points on the dashed line were left unchanged; points away from it were adjusted. Cells with many respondents stay close to the line, while cells with only one or two respondents are pulled strongly towards what the predictors and neighbouring areas suggest.
 
 ```{r}
-#| label: fh-baseline-data
-m1_summary <- fh_fits[["M1 +TempSpatial"]]$summary.fitted.values |>
-  as_tibble() |>
-  transmute(
-    fh_estimate = mean,
-    fh_variance = sd^2,
-    fh_lower = `0.025quant`,
-    fh_upper = `0.975quant`,
-    fh_ci_width = fh_upper - fh_lower
-  )
-
-m1_results <- model_data |>
-  select(
-    area_id,
-    time_id,
-    msoa_name,
-    direct_estimate,
-    variance,
-    n
-  ) |>
-  bind_cols(m1_summary)
-
-direct_to_m1 <- m1_results |>
-  transmute(
-    area_id,
-    time_id,
-    direct_variance = variance,
-    variance_change = fh_variance - variance
-  )
-
-wave_years <- sort(unique(m1_results$time_id))
-```
-
-```{r}
-#| label: fh-baseline-plot
+#| label: fh-shrinkage
 #| echo: false
 #| fig-width: 16
-#| fig-height: 12
+#| fig-height: 6.5
 #| out-width: "100%"
 
-variance_change_limit <- max(abs(direct_to_m1$variance_change), na.rm = TRUE) * .5
-direct_variance_limit <- max(direct_to_m1$direct_variance, na.rm = TRUE)
-
-direct_to_m1_map_data <- msoa_boundaries |>
-  left_join(direct_to_m1, by = "area_id")
-
-plot_m1_variance_change <- function(wave) {
-  direct_to_m1_map_data |>
-    filter(time_id == wave) |>
-    ggplot() +
-    geom_sf(aes(fill = variance_change), colour = "transparent") +
-    scale_fill_gradient2(
-      low = diverging_low,
-      mid = "white",
-      high = diverging_high,
-      midpoint = 0,
-      limits = c(-variance_change_limit, variance_change_limit),
-      oob = squish,
-      labels = variance_label,
-      na.value = missing_fill,
-      name = "Change"
-    ) +
-    ggtitle(wave) +
-    theme_void() +
-    map_text_theme
-}
-
-plot_direct_variance <- function(wave) {
-  direct_to_m1_map_data |>
-    filter(time_id == wave) |>
-    ggplot() +
-    geom_sf(aes(fill = direct_variance), colour = "transparent") +
-    scale_fill_distiller(
-      palette = "Reds",
-      direction = 1,
-      limits = c(0, direct_variance_limit),
-      labels = variance_label,
-      na.value = missing_fill,
-      name = "Variance"
-    ) +
-    ggtitle(wave) +
-    theme_void() +
-    map_text_theme
-}
-
-variance_change_maps <- lapply(wave_years, plot_m1_variance_change)
-direct_variance_maps <- lapply(wave_years, plot_direct_variance)
-
-variance_change_maps[[1]] <- variance_change_maps[[1]] +
-  ylab("Variance change")
-direct_variance_maps[[1]] <- direct_variance_maps[[1]] +
-  ylab("Direct variance")
-
-for (i in seq_len(length(wave_years) - 1)) {
-  variance_change_maps[[i]] <- variance_change_maps[[i]] +
-    theme(legend.position = "none")
-  direct_variance_maps[[i]] <- direct_variance_maps[[i]] +
-    theme(legend.position = "none")
-}
-
-direct_to_m1_ranked <- direct_to_m1 |>
-  drop_na(variance_change) |>
-  group_by(time_id) |>
-  arrange(direct_variance, .by_group = TRUE) |>
-  mutate(variance_rank = row_number()) |>
-  ungroup() |>
-  select(
-    time_id,
-    variance_rank,
-    `Variance change` = variance_change,
-    `Variance (direct)` = direct_variance
+shrinkage_data <- model_data |>
+  select(area_id, time_id, n, direct_estimate) |>
+  left_join(
+    final_fh_results |> select(area_id, time_id, fh_estimate, fh_minutes),
+    by = c("area_id", "time_id")
   ) |>
-  pivot_longer(
-    cols = -c(time_id, variance_rank),
-    names_to = "measure",
-    values_to = "value"
+  filter(!is.na(direct_estimate)) |>
+  mutate(
+    direct_minutes = exp(direct_estimate),
+    respondents = cut(
+      n,
+      breaks = c(0, 2, 4, 9, Inf),
+      labels = c("1-2", "3-4", "5-9", "10+")
+    )
   )
 
-direct_to_m1_ranked_plot <- ggplot(
-  direct_to_m1_ranked,
-  aes(
-    x = variance_rank,
-    y = value,
-    colour = measure
-  )
-) +
-  geom_hline(yintercept = 0, colour = "grey60") +
-  geom_line(alpha = 0.8) +
+ggplot(shrinkage_data, aes(direct_minutes, fh_minutes, colour = respondents)) +
+  geom_abline(linetype = "dashed", colour = "grey50") +
+  geom_point(alpha = 0.6, size = 1.8) +
   facet_wrap(vars(time_id), nrow = 1) +
-  scale_y_continuous(labels = variance_label) +
-  scale_colour_manual(values = c(
-    "Variance change" = "purple",
-    "Variance (direct)" = "red"
-  )) +
+  scale_x_log10(labels = minutes_label) +
+  scale_y_log10(labels = minutes_label) +
+  scale_colour_viridis_d(option = "viridis", end = 0.9, direction = -1) +
   labs(
-    title = "",
-    x = "MSOAs sorted by variance",
-    y = "Variance",
-    colour = NULL
+    x = "Direct estimate",
+    y = "Area-level model estimate",
+    colour = "Respondents"
   ) +
   theme_minimal() +
-  chart_text_theme
-
-(wrap_plots(c(variance_change_maps, direct_variance_maps), ncol = 3) /
-  direct_to_m1_ranked_plot) +
-  plot_layout(heights = c(2, 1)) +
+  chart_text_theme +
   plot_annotation(
-    title = "Direct estimates compared with area-level model (M1)",
-    subtitle = "M1 stabilises noisy direct estimates with temporal-spatial smoothing",
+    title = "Direct estimates compared with area-level model estimates",
+    subtitle = paste0("Selected model (", fh_best_model, "); minutes per week, log axes"),
     theme = map_annotation_theme
   )
 ```
 
-The `R-INLA` fit also produces posterior estimates for cells with missing direct estimates or zero/missing variance, allowing sparse or unsampled area-time cells to remain in the output with explicit uncertainty.
+The table summarises the same pattern: the typical size of the adjustment, as a percentage of the direct estimate, falls steadily as the number of respondents rises.
+
+```{r}
+#| label: fh-shrinkage-table
+
+shrinkage_data |>
+  group_by(Respondents = respondents) |>
+  summarise(
+    `MSOA-years` = n(),
+    `Median adjustment (%)` = round(
+      100 * median(abs(exp(fh_estimate - direct_estimate) - 1)),
+      1
+    ),
+    .groups = "drop"
+  )
+```
+
+The model also produces estimates, with explicit uncertainty, for MSOA-years that have no respondents at all. Here the estimate comes entirely from the predictors and the spatial and temporal effects.
 
 ```{r}
 #| label: fh-synthetic-est
 
-cat("Missing direct estimates / variances")
-m1_results |>
-  filter(is.na(direct_estimate) | is.na(variance) )|>
-  transmute(
-    `MSOA` = area_id,
-    `Wave year` = time_id,
-    `Direct estimate` = share_label(direct_estimate),
-    `Sampling variance` = round(variance, 6),
-    `M1 estimate` = share_label(.data[["fh_estimate"]]),
-    `M1 variance` = round(
-      .data[["fh_variance"]],
-      6
-    )
-  )
-
-cat("Zero variances")
-m1_results |>
-  filter(variance < 1e-8) |>
-  transmute(
-    `MSOA` = area_id,
-    `Wave year` = time_id,
-    `Direct estimate` = share_label(direct_estimate),
-    `Sampling variance` = round(variance, 6),
-    `M1 estimate` = share_label(.data[["fh_estimate"]]),
-    `M1 variance` = round(
-      .data[["fh_variance"]],
-      6
-    )
+final_fh_results |>
+  left_join(
+    model_data |> select(area_id, time_id, msoa_name, n),
+    by = c("area_id", "time_id")
   ) |>
-  head(5)
-```
-
-For *spatial and temporal random effects*, `R-INLA` also estimates hyperparameters that show residual variation and how that remaining variation is structured across time and space.
-
-- `tau` is the precision of a random effect, or the inverse of its variance. Higher precision means less residual variation in that component. A higher `tau` for the spatial term indicates smaller area differences between neighbouring MSOAs. Temporal term's `tau` in comparison is moderate.
-
-- `phi` is the BYM2 mixing parameter for the area random effect. It describes how much of that residual area effect is spatially structured. A lower `phi` here (less than `0.5`) means the remaining area differences are mostly local and less strongly explained by adjacency. 
-
-```{r}
-#| label: fh-hyper
-
-fh_fits[["M1 +TempSpatial"]]$summary.hyperpar |>
-  as_tibble(rownames = "parameter") |>
-  filter(str_detect(parameter, "time_inla_id|area_inla_id|Phi")) |>
-  select(parameter, mean, sd, `0.025quant`, `0.5quant`, `0.975quant`) |>
-  mutate(across(where(is.numeric), ~ round(.x, 3)))
-```
-The temporal term captures moderate wave-to-wave variation, keeping differences between survey years explicit instead of pooling the three waves into a single period, so its inclusion is integral. The spatial term, on the other hand, appears to add little to model fit. This may reflect sparse or missing direct estimates in many areas, making the spatial structure not especially informative to the model.
-
-Finally, best model choice via WAIC has favoured a parsimonious specification (i.e., only including structured spatial and temporal random effects and average age). However, researchers are encouraged to assess whether additional predictors offer useful explanatory value even if their improvement in global model fit is small or borderline. 
-
-For example, we may nevertheless inspect the coefficients from the more extensive model (M3) to assess the direction and magnitude of the additional predictor associations.
-
-```{r}
-#| label: fh-m3-fixed
-fh_fits[["M3 +PopdensCaraccess"]]$summary.fixed |>
-  as_tibble(rownames = "term") |>
+  filter(n == 0) |>
   transmute(
-    term,
-    mean,
-    lower = `0.025quant`,
-    upper = `0.975quant`
+    MSOA = msoa_name,
+    `Wave year` = time_id,
+    `Estimate (min/week)` = minutes_label(fh_minutes),
+    `95% CI` = paste0(
+      minutes_label(fh_lower_minutes), "-", minutes_label(fh_upper_minutes)
+    )
   )
 ```
-
-The M3 predictor coefficients posterior means suggest that MSOAs with older populations, lower population density, and higher car access tend to have lower rates of frequent cycling. However, their credible intervals include zero, so the model provides no clear evidence that these predictors are independently associated with frequent cycling. This supports retaining M2, the model selected by WAIC. 
 
 ```{r}
 #| label: fh-export
@@ -723,9 +823,9 @@ saveRDS(
     area_index = area_index,
     time_index = time_index
   ),
-  file.path(output_path, "freqcyc_posterior_draws_area.rds"),
+  file.path(output_path, "activetravel_posterior_draws_area.rds"),
   compress = "xz"
 )
 
-write_csv(final_fh_results, file.path(output_path, "freqcyc_estimates_fh.csv"))
+write_csv(final_fh_results, file.path(output_path, "activetravel_estimates_fh.csv"))
 ```
