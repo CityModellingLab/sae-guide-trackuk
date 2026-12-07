@@ -371,7 +371,7 @@ Target estimand
 <div class="callout-body-container callout-body">
 <div class="estimand-grid">
 <ul>
-<li><strong>Outcome:</strong> Share of adults who cycle for transport several times weekly</li>
+<li><strong>Outcome:</strong> Mean of log weekly active travel minutes</li>
 <li><strong>Spatial:</strong> MSOAs in Wales</li>
 <li><strong>Temporal:</strong> Over three survey periods 2020-2021, 2022-2023, and 2024-2025</li>
 </ul>
@@ -430,7 +430,7 @@ Target estimand
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">file.path</span>(base_path, <span class="st">"clean"</span>, <span class="st">"data_active_travel.csv"</span>),</span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">show_col_types =</span> <span class="cn">FALSE</span></span>
 <span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">drop_na</span>(log_active_minutes, weight, area_id, strata)</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">drop_na</span>(log_active_minutes, weight, area_id, strata)<span class="sc">|&gt;</span><span class="fu">select</span>(<span class="sc">-</span>freq_cyclist)</span>
 <span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="fu">head</span>(survey_at)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
 </details>
@@ -438,18 +438,17 @@ Target estimand
 <div class="kable-table">
 <table class="caption-top table table-sm table-striped small">
 <colgroup>
-<col style="width: 8%">
-<col style="width: 6%">
-<col style="width: 8%">
-<col style="width: 8%">
-<col style="width: 10%">
-<col style="width: 8%">
-<col style="width: 3%">
-<col style="width: 3%">
-<col style="width: 8%">
+<col style="width: 9%">
 <col style="width: 7%">
-<col style="width: 12%">
-<col style="width: 15%">
+<col style="width: 9%">
+<col style="width: 9%">
+<col style="width: 9%">
+<col style="width: 3%">
+<col style="width: 3%">
+<col style="width: 9%">
+<col style="width: 8%">
+<col style="width: 13%">
+<col style="width: 17%">
 </colgroup>
 <thead>
 <tr class="header">
@@ -457,7 +456,6 @@ Target estimand
 <th style="text-align: right;">time_id</th>
 <th style="text-align: left;">area_id</th>
 <th style="text-align: left;">strata</th>
-<th style="text-align: right;">freq_cyclist</th>
 <th style="text-align: right;">weight</th>
 <th style="text-align: right;">sex</th>
 <th style="text-align: right;">age</th>
@@ -473,7 +471,6 @@ Target estimand
 <td style="text-align: right;">2021</td>
 <td style="text-align: left;">W02000007</td>
 <td style="text-align: left;">W06000001</td>
-<td style="text-align: right;">0</td>
 <td style="text-align: right;">0.7033577</td>
 <td style="text-align: right;">2</td>
 <td style="text-align: right;">69</td>
@@ -487,7 +484,6 @@ Target estimand
 <td style="text-align: right;">2021</td>
 <td style="text-align: left;">W02000006</td>
 <td style="text-align: left;">W06000001</td>
-<td style="text-align: right;">0</td>
 <td style="text-align: right;">0.7033577</td>
 <td style="text-align: right;">2</td>
 <td style="text-align: right;">66</td>
@@ -501,7 +497,6 @@ Target estimand
 <td style="text-align: right;">2021</td>
 <td style="text-align: left;">W02000002</td>
 <td style="text-align: left;">W06000001</td>
-<td style="text-align: right;">0</td>
 <td style="text-align: right;">0.7033577</td>
 <td style="text-align: right;">2</td>
 <td style="text-align: right;">67</td>
@@ -515,7 +510,6 @@ Target estimand
 <td style="text-align: right;">2021</td>
 <td style="text-align: left;">W02000003</td>
 <td style="text-align: left;">W06000001</td>
-<td style="text-align: right;">0</td>
 <td style="text-align: right;">0.4728312</td>
 <td style="text-align: right;">1</td>
 <td style="text-align: right;">52</td>
@@ -529,7 +523,6 @@ Target estimand
 <td style="text-align: right;">2021</td>
 <td style="text-align: left;">W02000002</td>
 <td style="text-align: left;">W06000001</td>
-<td style="text-align: right;">0</td>
 <td style="text-align: right;">0.3820134</td>
 <td style="text-align: right;">2</td>
 <td style="text-align: right;">81</td>
@@ -543,7 +536,6 @@ Target estimand
 <td style="text-align: right;">2021</td>
 <td style="text-align: left;">W02000004</td>
 <td style="text-align: left;">W06000001</td>
-<td style="text-align: right;">0</td>
 <td style="text-align: right;">0.5635623</td>
 <td style="text-align: right;">1</td>
 <td style="text-align: right;">71</td>
