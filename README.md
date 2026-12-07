@@ -35,8 +35,8 @@ The main files are:
 
 ## Authors
 
-[Anna Freni Sterrantino](mailto:afrenisterrantino@turing.ac.uk).
-[Thehuan Hoang](mailto:the-huan.hoang.23@ucl.ac.uk).
+*[Anna Freni Sterrantino](mailto:afrenisterrantino@turing.ac.uk).
+*[Thehuan Hoang](mailto:the-huan.hoang.23@ucl.ac.uk).
 
 
 ## License
