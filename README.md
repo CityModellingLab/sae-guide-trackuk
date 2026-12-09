@@ -10,7 +10,7 @@ This folder contains data and R scripts to accompany the paper
 ##  Repository Structure
 
 Each of the main methods is wrapped into a .qmd  file. 
-In R, to extract the R code solely from the file, just 
+In R, to extract the R code from the file, just 
 type
 ```{r}
 knitr::purl('filename.qmd')
