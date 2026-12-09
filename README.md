@@ -29,7 +29,8 @@ The main files are:
 * Data/ contains  geography files, and in the subfolder Clean/ all the relevant data files, adjacency matrix and population data.
 * sim_output/ contains the code that generates the semi-synthetic data set. 
 * output/  is the folder that stores all the estimates and results  from each model fit.
-* docs/ and assets/  contain  all the HTML files  and additional images and files for the GitHub page.
+* docs/ contains a set of subfolders related to all the  methods, with figures and  all the relevant  HTML files  and additional images and files for the GitHub page.
+* assets/  contains additional images and icons the GitHub page.
 
 ## Getting Started
 
