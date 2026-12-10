@@ -616,10 +616,6 @@ Note
 <td><code>age</code>, <code>sex</code>, <code>caraccess</code></td>
 <td>Respondent age, sex (<code>1</code> Male, <code>2</code> Female) and household car access (<code>1</code> yes, <code>0</code> no)</td>
 </tr>
-<tr class="odd">
-<td><code>freq_cyclist</code></td>
-<td>Original NSW cycling indicator (not used; see below)</td>
-</tr>
 </tbody>
 </table>
 <div class="cell">
@@ -743,6 +739,8 @@ u_d = \beta_{\text{dens}}\, z_d + \sigma_u \left( \sqrt{\rho}\, \phi_d + \sqrt{1
 </span></p>
 <p>The parameter values were chosen to reflect patterns reported in travel surveys: more active travel among adults without a car and among younger adults, a small difference by sex, higher levels in denser areas, and a gentle rise over time.</p>
 <div class="cell">
+<details class="code-fold">
+<summary>Code</summary>
 <div class="sourceCode cell-code" id="cb4"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co"># True parameters (log scale; exp(b) - 1 = % difference in minutes)</span></span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>sim_seed  <span class="ot">&lt;-</span> <span class="dv">20261125</span></span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>b0        <span class="ot">&lt;-</span> <span class="fu">log</span>(<span class="dv">55</span>)    <span class="co"># reference: female, 35-49, has car, 2021, average area</span></span>
@@ -757,6 +755,7 @@ u_d = \beta_{\text{dens}}\, z_d + \sigma_u \left( \sqrt{\rho}\, \phi_d + \sqrt{1
 <span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>sigma_e   <span class="ot">&lt;-</span> <span class="fl">0.85</span>       <span class="co"># individual SD</span></span>
 <span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>cap_min   <span class="ot">&lt;-</span> <span class="dv">1260</span>       <span class="co"># cap: 3 hours a day</span></span>
 <span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>anglesey_link_m <span class="ot">&lt;-</span> <span class="dv">500</span>  <span class="co"># link Anglesey-Gwynedd MSOAs closer than this (metres)</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
 </div>
 <p>The code below generates the data. It is not run by default (<code>run_simulation &lt;- FALSE</code> in the setup chunk), because the simulated files are provided in <code>data/clean</code>; set it to <code>TRUE</code> to regenerate them. Two details are worth noting:</p>
 <ul>
