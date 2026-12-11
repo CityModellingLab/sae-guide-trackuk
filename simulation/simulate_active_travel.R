@@ -1,5 +1,6 @@
 # =====================================================================
 #  Simulate "weekly minutes of active travel" for the SAE tutorial
+#  Run from the project root: Rscript simulation/simulate_active_travel.R
 # =====================================================================
 #  Active travel = walking or cycling to get somewhere (work, shops,
 #  school), not for leisure. Synthetic outcome on REAL structure:
@@ -11,7 +12,8 @@
 #    area  = density effect + BYM2-type field (ICAR + iid) on MSOA map
 #    e_i   ~ Normal(0, sigma_e^2)
 #
-#  Outputs (folder "sim_output"):
+#  Inputs: simulation/sim_input/
+#  Outputs (folder "simulation/sim_output"):
 #    data_active_travel.csv    original data + age_band, active_minutes,
 #                              log_active_minutes
 #    truth_area_time.csv       true MSOA x period values (population)
@@ -25,10 +27,11 @@ suppressPackageStartupMessages({
 })
 
 ## ---- CONFIG -------------------------------------------------------------
-sample_path   <- "starting.csv"
-pop_path      <- "pop.csv"
-boundary_path <- "boundaries-msoa.geojson"
-out_dir       <- "sim_output"
+simulation_dir <- here::here("simulation")
+sample_path   <- file.path(simulation_dir, "sim_input", "starting.csv")
+pop_path      <- file.path(simulation_dir, "sim_input", "pop.csv")
+boundary_path <- file.path(simulation_dir, "sim_input", "boundaries-msoa.geojson")
+out_dir       <- file.path(simulation_dir, "sim_output")
 seed          <- 20261125
 
 # True parameters (log scale; exp(b) - 1 = % difference in minutes)
@@ -47,7 +50,7 @@ anglesey_link_m <- 500  # link Anglesey-Gwynedd MSOAs closer than this
 ## ------------------------------------------------------------------------
 
 set.seed(seed)
-dir.create(out_dir, showWarnings = FALSE)
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 age_levels <- names(b_age)
 
 ## ---- 1. Data ------------------------------------------------------------

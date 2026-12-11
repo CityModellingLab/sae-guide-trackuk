@@ -1,8 +1,9 @@
 # =====================================================================
 #  Paper figures from the cross-method comparison (diagnostics.qmd)
 # =====================================================================
-#  Run from the tutorial project root, after rendering all four method
-#  workbooks. Writes, as PDF (for LaTeX) and EPS (for submission):
+#  Run from the project root: Rscript assets/paper/make_diagnostic_figures.R
+#  Run after rendering all four method workbooks.
+#  Writes to assets/paper/outputs/ as PDF (for LaTeX) and EPS (for submission):
 #    fig_maps      true values and estimates (top) and relative errors
 #                  (bottom), for the most recent wave
 #    fig_bysample  RMSE and coverage of 95% intervals by the number of
@@ -20,7 +21,8 @@ library(scales)
 
 base_path <- here::here("data")
 output_path <- here::here("outputs")
-out_dir <- "."
+out_dir <- here::here("assets", "paper", "outputs")
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 selected_time_id <- 2025
 variance_tolerance <- 1e-8
 

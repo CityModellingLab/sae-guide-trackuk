@@ -1,9 +1,10 @@
 # =====================================================================
 #  Accuracy table for the paper (LaTeX)
 # =====================================================================
-#  Run from the tutorial project root, after rendering all four method
-#  workbooks. Reads the exported estimates and the true values, and
-#  writes accuracy_table.tex (requires \usepackage{booktabs}).
+#  Run from the project root: Rscript assets/paper/make_accuracy_table.R
+#  Run after rendering all four method workbooks. Reads the exported
+#  estimates and the true values, and writes assets/paper/outputs/accuracy_table.tex
+#  (requires \usepackage{booktabs}).
 #
 #  Measures (log-minutes scale, MSOA-years with at least one respondent,
 #  so that all four methods are compared on the same cells):
@@ -18,7 +19,9 @@ library(tidyr)
 
 base_path <- here::here("data")
 output_path <- here::here("outputs")
-out_file <- "accuracy_table.tex"
+out_dir <- here::here("assets", "paper", "outputs")
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+out_file <- file.path(out_dir, "accuracy_table.tex")
 
 truth <- read_csv(file.path(base_path, "clean", "truth_area_time.csv"),
                   show_col_types = FALSE) |>

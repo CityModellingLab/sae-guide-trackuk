@@ -217,35 +217,46 @@ read_csv(
 
 ### A semi-synthetic outcome: weekly minutes of active travel
 
-To illustrate the methods we generated the weekly minutes of active travel as ground truth.  We keep everything about the survey that is real, namely the respondents, their design weights, their characteristics and their MSOA assignment, together with the Census population counts, and replace only the outcome with a simulated one: **weekly minutes of active travel**, the time spent walking or cycling to reach a destination (work, shops, school) rather than for leisure. Because we generate the outcome ourselves, the true value of the estimand is known for every MSOA-year, including those without respondents. This allows each method to be checked against the truth in the [final workbook](diagnostics.qmd).
+We simulate **weekly minutes of active travel**: time spent walking or cycling to destinations such as work, shops or school, while keeping the survey respondents, weights and characteristics, their synthetic MSOA assignments, and the Census population counts to give us a known benchmark for comparing the different estimation methods.
 
-**The data-generating model.** For respondent $i$ in MSOA $d$ and wave $t$, log-minutes are generated as
+1. **Simulate respondents' outcomes.** Each respondent's expected log-minutes depend on their age, sex, car access, MSOA and survey year. We assign higher levels to younger adults, people without a car and residents of denser areas, with similar levels in neighbouring MSOAs and a small increase over time. We add random individual variation on the log scale, convert to minutes, then round to whole minutes and constrain values to between 1 and 1,260 per week. The survey file stores these values as `active_minutes` and their log values as `log_active_minutes`.
+2. **Simulate the true values.** For each MSOA-year, we apply the same model, including its simulated area effect, to every age–sex–car-access group in the Census population and weight the values by their population counts as weights. This provides a simulated benchmark used in the [method comparison](diagnostics.qmd).
+
+::: {.callout-note collapse="true"}
+## Under the hood
+How the outcome variables and true values are simulated
+
+**1. Outcome model.** For respondent $i$ in MSOA $d$ and wave $t$:
 
 $$
 \log y_{i} = \beta_0 + \alpha_{a(i)} + \beta_{\text{male}}\,\text{male}_i + \beta_{\text{nocar}}\,\text{nocar}_i + u_{d} + \gamma_{t} + \varepsilon_{i}, \qquad \varepsilon_{i} \sim N(0, \sigma_\varepsilon^2),
 $$
 
-where $\alpha_{a(i)}$ is the effect of the respondent's age band and $\gamma_t$ a common effect for each wave. The area effect combines urbanity with a spatially structured random field:
+Here, $\alpha_{a(i)}$ is the age-band effect and $\gamma_t$ the wave effect. The area effect combines population density, spatial variation and independent area variation:
 
 $$
 u_d = \beta_{\text{dens}}\, z_d + \sigma_u \left( \sqrt{\rho}\, \phi_d + \sqrt{1 - \rho}\, v_d \right),
 $$
 
-where $z_d$ is the standardised log population density of MSOA $d$, $\phi_d$ is an intrinsic conditional autoregressive (ICAR) field on the MSOA adjacency graph, scaled so that its typical variance is 1 (as in BYM2), and $v_d \sim N(0, 1)$ is unstructured. Minutes are $y_i$ rounded to whole minutes, between 1 and 1,260 (three hours a day).
+Here, $z_d$ is standardised log population density, $\phi_d$ is an intrinsic conditional autoregressive (ICAR) field scaled to a typical variance of 1, and $v_d \sim N(0, 1)$ is independent area noise. The parameter $\rho$ controls the spatial share of the random variation.
 
-The **true value** of the estimand for MSOA $d$ and wave $t$ is the population mean of log-minutes, which, since $\varepsilon_i$ has mean zero, is the Census-weighted average of the linear predictor over the age--sex--car-access cells $c$ of the MSOA:
+**2. True values.** We average the expected log-minutes $\eta_{ct}$ across age--sex--car-access groups $c$, weighted by their Census counts $N_{dc}$:
 
 $$
-\theta_{dt} = \frac{\sum_c N_{dc}\, \eta_{ct}}{\sum_c N_{dc}}, \qquad \eta_{ct} = \beta_0 + \alpha_{a(c)} + \beta_{\text{male}}\,\text{male}_c + \beta_{\text{nocar}}\,\text{nocar}_c + u_d + \gamma_t.
+\theta_{dt} = \frac{\sum_c N_{dc}\, \eta_{dct}}{\sum_c N_{dc}}, \qquad \eta_{dct} = \beta_0 + \alpha_{a(c)} + \beta_{\text{male}}\,\text{male}_c + \beta_{\text{nocar}}\,\text{nocar}_c + u_d + \gamma_t.
 $$
 
-The parameter values were chosen to reflect patterns reported in travel surveys: more active travel among adults without a car and among younger adults, a small difference by sex, higher levels in denser areas, and a gentle rise over time.
+The true geometric mean is $\exp(\theta_{dt})$. The benchmark uses the model before rounding and capping; it does not account for these adjustments. The simulation does not include zero active travel.
+
+---
+The simulated files are supplied in `data/clean`. To regenerate them, change `run_simulation <- FALSE` to `TRUE` in the workbook's configuration code block at the top.
 
 ```{r}
-#| label: data-sim-parameters
+#| label: data-simulation
+#| eval: !expr run_simulation
 #| code-fold: true
-
-# True parameters (log scale; exp(b) - 1 = % difference in minutes)
+# Simulation settings shared by outcomes and true values
+# For log-scale coefficients, 100 * (exp(b) - 1) gives the percentage difference
 sim_seed  <- 20261125
 b0        <- log(55)    # reference: female, 35-49, has car, 2021, average area
 b_age     <- c("16_24" = 0.22, "25_34" = 0.10, "35_49" = 0,
@@ -259,20 +270,8 @@ rho       <- 0.7        # share of the field that is spatially structured
 sigma_e   <- 0.85       # individual SD
 cap_min   <- 1260       # cap: 3 hours a day
 anglesey_link_m <- 500  # link Anglesey-Gwynedd MSOAs closer than this (metres)
-```
 
-The code below generates the data. It is not run by default (`run_simulation <- FALSE` in the setup chunk), because the simulated files are provided in `data/clean`; set it to `TRUE` to regenerate them. Two details are worth noting:
-
-- **Anglesey.** The Isle of Anglesey is not contiguous with the mainland, so its MSOAs form a separate group in the adjacency graph. For generating the spatial field, we link them to the Gwynedd MSOAs across the Menai Strait (those within 500 metres), so that the field is defined on one connected graph. The models in this guide use the plain contiguity graph, in which Anglesey remains separate; `R-INLA`'s scaled BYM2 model handles such disconnected graphs.
-- **Missing covariates.** For the few respondents with missing sex or car access, a value is drawn at random only to generate their outcome; the covariate itself stays missing.
-
-The spatial field is generated from an eigen-decomposition of the graph's precision matrix. The signs of eigenvectors can differ between linear algebra libraries, so regenerating the data on a different system may give a different (but equally valid) realisation of the field.
-
-```{r}
-#| label: data-sim-area-effects
-#| eval: !expr run_simulation
-#| code-fold: true
-
+# Prepare the survey, population and shared area effects
 library(spdep)
 set.seed(sim_seed)
 age_levels <- names(b_age)
@@ -300,6 +299,7 @@ survey_sim$age_band <- as.character(cut(
 survey_sim$sex_label <- c("1" = "Male", "2" = "Female")[as.character(survey_sim$sex)]
 
 # Map and neighbours, with Anglesey linked across the Menai Strait
+# These links are only for simulation; fitted models use the original graph.
 b <- st_read(file.path(base_path, "boundaries-msoa.geojson"), quiet = TRUE)
 b <- b[substr(b$MSOA21CD, 1, 1) == "W", c("MSOA21CD", "MSOA21NM")]
 b <- st_make_valid(st_transform(b, 27700))
@@ -329,6 +329,7 @@ km2 <- as.numeric(st_area(b)) / 1e6
 z_dens <- as.numeric(scale(log(pop_area / km2)))
 
 # (b) ICAR field, scaled so that its typical marginal variance is 1 (BYM2)
+# Eigenvector signs can differ across libraries, changing the simulated field.
 W <- nb2mat(nb, style = "B", zero.policy = TRUE)
 Q <- diag(rowSums(W)) - W
 eq <- eigen(Q, symmetric = TRUE)
@@ -342,14 +343,10 @@ v <- rnorm(n_area)
 area_eff <- b_density * z_dens + sigma_u * (sqrt(rho) * phi + sqrt(1 - rho) * v)
 area_eff <- area_eff - mean(area_eff)
 names(area_eff) <- codes
-```
 
-```{r}
-#| label: data-sim-outcome
-#| eval: !expr run_simulation
-#| code-fold: true
-
-# Missing sex/car access: draw a value only to generate the outcome
+# Simulate respondent outcomes
+# Missing sex/car access: sample observed values only to generate outcomes.
+# The original covariates remain missing.
 fill <- function(x) {
   m <- is.na(x)
   if (any(m)) x[m] <- sample(x[!m], sum(m), replace = TRUE)
@@ -407,14 +404,17 @@ write.csv(
   row.names = FALSE
 )
 ```
-
-The simulation produces three files, used by the rest of this guide:
+The code creates three files:
 
 | File | Contents |
 |---|---|
-| `data_active_travel.csv` | The survey file with three added columns: `age_band`, `active_minutes` and `log_active_minutes` (the analysis outcome) |
-| `truth_area_time.csv` | The true value for every MSOA-year (`true_mean_log`, and its back-transformation `true_geo_mean_minutes`) and the true area effect |
-| `true_parameters.csv` | All parameter values used to generate the data |
+| `data_active_travel.csv` | Survey data with `age_band`, `active_minutes` and `log_active_minutes` |
+| `truth_area_time.csv` | MSOA-year benchmarks: `true_mean_log`, `true_geo_mean_minutes` and true area effects |
+| `true_parameters.csv` | Simulation parameters |
+
+:::
+
+The resulting survey file contains the following analysis variables:
 
 ```{r}
 #| label: data-active-travel
@@ -430,8 +430,8 @@ active_travel |>
   head()
 ```
 
-Like most measures of time use, weekly minutes of active travel are strongly right-skewed: most adults report modest amounts and a few report a great deal. On the log scale, the distribution is close to normal, which is why all models in this guide are fitted to log-minutes and estimates are reported as geometric means.
 
+The simulated minutes are right-skewed and the log scale reduces this skew. Throughout the guide, we fit models to log-minutes and convert estimates back to geometric means in minutes.
 ```{r}
 #| label: data-active-travel-distribution
 #| echo: false
@@ -455,10 +455,6 @@ log_hist <- ggplot(active_travel, aes(log_active_minutes)) +
 wrap_plots(minutes_hist, log_hist, ncol = 2)
 ```
 
-::: {.callout-note}
-The simulated outcome is strictly positive, so it does not reproduce the share of adults who make no active trips at all. Modelling such zeros would require a two-part (hurdle) model, which is beyond the scope of this guide.
-:::
-
 As an overview, the cleaned data give the following usable observations:
 
 | Year | Usable observations | MSOAs with usable observations |
@@ -467,4 +463,4 @@ As an overview, the cleaned data give the following usable observations:
 | 2023 (subsampled) | 1,989 | 405 |
 | 2025 | 5,886 | 408 |
 
-The number of usable observations varies substantially by wave, with the 2023 subsample providing the fewest responses. These averages mask variation between MSOAs, so some area-year estimates will be based on very few observations, motivating the small-area estimation approaches introduced in the following sections.
+The number of usable observations varies substantially by wave, with the 2023 subsample providing the fewest responses. These mask variation between MSOAs, so some area-year estimates will be based on very few observations, motivating the small-area estimation approaches introduced in the following sections.

@@ -1,7 +1,8 @@
 # =====================================================================
 #  Paper figures: outcome distribution and area-level auxiliary data
 # =====================================================================
-#  Run from the tutorial project root. For each figure it writes:
+#  Run from the project root: Rscript assets/paper/make_paper_figures.R
+#  For each figure it writes to assets/paper/outputs/:
 #    .eps  vector, for journal submission (no transparency, so EPS stays vector)
 #    .tiff 600 dpi, LZW-compressed, for journals that ask for raster artwork
 #    .pdf  vector, for the LaTeX manuscript
@@ -18,7 +19,8 @@ library(patchwork)
 library(scales)
 
 base_path <- here::here("data")
-out_dir <- "."
+out_dir <- here::here("assets", "paper", "outputs")
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 publication_dpi <- 600
 
 # Save one figure in all formats

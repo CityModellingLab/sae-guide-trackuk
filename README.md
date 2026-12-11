@@ -21,35 +21,30 @@ The main files are:
 2. area-sae-fh.qmd
 3. unit-sae-mrp.qmd
 4. unit-sae-summ.qmd
-5. diagnostic.qmd
-
+5. diagnostics.qmd
 
 ## Folder Description
 
-* Data/ contains  geography files, and in the subfolder Clean/ all the relevant data files, adjacency matrix and population data.
-* sim_output/ contains the code that generates the semi-synthetic data set. 
-* output/  is the folder that stores all the estimates and results  from each model fit.
-* docs/ contains a set of subfolders related to all the  methods, with figures and  all the relevant  HTML files  and additional images and files for the GitHub page.
-* assets/  contains additional images and icons the GitHub page.
+* `data/` contains  geography files, and in the subfolder `clean/` all the relevant data files, adjacency matrix and population data.
+* `simulation/` contains the outcome and true value simulation script and outputs.
+* `outputs/`  is the folder that stores all the estimates and results from each model fit.
+* `assets/`  contains additional images, as well as figures and tables used in the manuscripts.
 
-## Getting Started
+## Dependencies
 
-### Dependencies
-
-* The code runs on  R 4.6.2 
-* `INLA` https://www.r-inla.org/ 
+* [R 4.6.2](https://cran.r-project.org/)
+* [INLA](https://www.r-inla.org/)
  ```{r}
-  install.packages("INLA", repos=c(getOption("repos"), INLA="https://inla.r-inla-download.org/R/stable"), dep=TRUE)
+install.packages("INLA", repos=c(getOption("repos"), INLA="https://inla.r-inla-download.org/R/stable"), dep=TRUE)
   ```
 
 ## Authors
 
-* [Anna Freni Sterrantino](mailto:afrenisterrantino@turing.ac.uk).
-* [Thehuan Hoang](mailto:the-huan.hoang.23@ucl.ac.uk).
+* [Anna Freni Sterrantino](mailto:afrenisterrantino@turing.ac.uk)
+* [Thehuan Hoang](mailto:the-huan.hoang.23@ucl.ac.uk)
 
 
 ## License
 
 This work is licensed under the MIT license (code) and Creative Commons Attribution 4.0 International license (for documentation). You are free to share and adapt the material for any purpose, even commercially, as long as you provide attribution (give appropriate credit, provide a link to the license, and indicate if changes were made) in any reasonable manner, but not in any way that suggests the licensor endorses you or your use, and with no additional restrictions.
-
 
