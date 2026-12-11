@@ -42,7 +42,7 @@ active_travel <- read_csv(
 )
 
 area_predictors <- read_csv(
-  file.path(base_path, "clean", "areapred_freqcyc.csv"),
+  file.path(base_path, "clean", "area_predictors.csv"),
   show_col_types = FALSE
 )
 

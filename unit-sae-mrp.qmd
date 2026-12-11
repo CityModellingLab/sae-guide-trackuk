@@ -79,6 +79,12 @@ When detailed population counts are available for combinations of predictors use
 
 {{< include assets/target-estimand.qmd >}}
 
+::: {.callout-note .auxiliary-data appearance="simple" icon=false title="Auxiliary data required"}
+- **Respondent predictors:** Age band, sex and car access from the survey.
+- **Population counts for poststratification:** Counts for each age-band × sex × car-access group within each MSOA, from Census 2021 and repeated for each survey wave.
+- **Spatial information:** The MSOA adjacency graph for the spatial model specifications.
+:::
+
 For this estimand, we model each respondent's log weekly minutes of active travel using `age_band`, `sex`, `caraccess`, and spatial and temporal random effects in a Gaussian multilevel model. We predict the mean log-minutes for every `age_band` × `sex` × `caraccess` cell, then aggregate these predictions to *MSOA-year* estimates using the corresponding population counts. Because the model is linear on the log scale, the population-weighted average of the cell predictions is exactly the area mean of log-minutes, our target. Repeating this aggregation across posterior draws propagates uncertainty into the estimates.
 
 Compared with the unit-level model with area summaries, the poststratification table brings two gains. Age enters as five bands, so the model does not assume that active travel changes by the same percentage with every year of age. And each MSOA's estimate reflects the joint age--sex--car-access composition of its population, not only its average age, female share and car-access share.
@@ -101,7 +107,7 @@ It is essential for the unit-level predictors to be identical to the ones presen
 age_band_levels <- c("16_24", "25_34", "35_49", "50_64", "65_plus")
 
 poststrat_data <- read_csv(
-  file.path(base_path, "clean", "poststrat_freqcyc_age_sex_car_21.csv"),
+  file.path(base_path, "clean", "poststrat_age_sex_car.csv"),
   show_col_types = FALSE
 ) |>
   transmute(

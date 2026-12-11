@@ -75,6 +75,10 @@ chart_text_theme <- theme(
 
 {{< include assets/target-estimand.qmd >}}
 
+::: {.callout-note .auxiliary-data appearance="simple" icon=false title="Auxiliary data required"}
+No auxiliary predictors or population counts are used. Direct estimates use the survey outcomes, weights and design information within each MSOA-year.
+:::
+
 Direct estimation is the starting point for the SAE workflow. Each area-time estimate, or *MSOA-year cell* in this example, is calculated only from the survey respondents observed in that area and wave. For each *MSOA-year cell*, we calculate a design-weighted mean of the respondents' log weekly minutes of active travel, using the matched survey weight, survey stratum, MSOA assignment, and wave year.
 
 Active travel minutes are strongly right-skewed, so we work on the log scale. The direct estimate is the weighted mean of log-minutes; exponentiating it gives the *geometric mean* in minutes per week, which we use for reporting. The log-scale estimate and its sampling variance are kept as the inputs for the area-level model.
@@ -101,7 +105,9 @@ survey_at <- read_csv(
   file.path(base_path, "clean", "data_active_travel.csv"),
   show_col_types = FALSE
 ) |>
-  drop_na(log_active_minutes, weight, area_id, strata)|>select(-freq_cyclist)
+  select(unit_id, time_id, area_id, strata, weight,
+         active_minutes, log_active_minutes) |>
+  drop_na(log_active_minutes, weight, area_id, strata)
 
 head(survey_at)
 ```

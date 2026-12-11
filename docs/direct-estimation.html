@@ -363,44 +363,39 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 <section id="estimation-approach" class="level2 unnumbered">
 <h2 class="unnumbered anchored" data-anchor-id="estimation-approach">Estimation approach</h2>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Component</th>
-<th>Definition</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><strong>Outcome</strong></td>
-<td>Weekly minutes of active travel, i.e.&nbsp;time spent walking or cycling to reach a destination (work, shops, school), not for leisure; simulated for this guide</td>
-</tr>
-<tr class="even">
-<td><strong>Estimand</strong></td>
-<td>Mean of log weekly minutes, reported as the geometric mean in minutes per week</td>
-</tr>
-<tr class="odd">
-<td><strong>Target population</strong></td>
-<td>Adults aged 16 and over living in Wales</td>
-</tr>
-<tr class="even">
-<td><strong>Geography</strong></td>
-<td>408 Middle Layer Super Output Areas (MSOAs, 2021 boundaries)</td>
-</tr>
-<tr class="odd">
-<td><strong>Time periods</strong></td>
-<td>Three survey waves: 2020-2021, 2022-2023 and 2024-2025</td>
-</tr>
-<tr class="even">
-<td><strong>Auxiliary data</strong></td>
-<td>Census 2021 MSOA summaries (mean adult age, female share, car-access share, population density), population counts by age band, sex and car access, and the MSOA adjacency graph</td>
-</tr>
-</tbody>
-</table>
+<div class="target-estimand callout callout-style-simple callout-note no-icon callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon no-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>Target estimand
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<div class="estimand-grid">
+<ul>
+<li><strong>Estimand:</strong> Mean of log weekly active travel minutes</li>
+<li><strong>Target population:</strong> Adults aged 16 and over living in Wales</li>
+<li><strong>Spatial:</strong> 408 MSOAs in Wales</li>
+<li><strong>Temporal:</strong> Over three survey periods 2020-2021, 2022-2023, and 2024-2025</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="auxiliary-data callout callout-style-simple callout-note no-icon callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon no-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>Auxiliary data required
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>No auxiliary predictors or population counts are used. Direct estimates use the survey outcomes, weights and design information within each MSOA-year.</p>
+</div>
+</div>
 <p>Direct estimation is the starting point for the SAE workflow. Each area-time estimate, or <em>MSOA-year cell</em> in this example, is calculated only from the survey respondents observed in that area and wave. For each <em>MSOA-year cell</em>, we calculate a design-weighted mean of the respondents’ log weekly minutes of active travel, using the matched survey weight, survey stratum, MSOA assignment, and wave year.</p>
 <p>Active travel minutes are strongly right-skewed, so we work on the log scale. The direct estimate is the weighted mean of log-minutes; exponentiating it gives the <em>geometric mean</em> in minutes per week, which we use for reporting. The log-scale estimate and its sampling variance are kept as the inputs for the area-level model.</p>
 <p>The output is a transparent survey-based baseline: a direct estimate, sampling variance, and usable sample size for each observed <em>MSOA-year cell</em>. These estimates show where the survey evidence is strong, sparse, missing, or unstable, helping us decide whether model-based small area estimation is needed.</p>
@@ -453,25 +448,23 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">file.path</span>(base_path, <span class="st">"clean"</span>, <span class="st">"data_active_travel.csv"</span>),</span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">show_col_types =</span> <span class="cn">FALSE</span></span>
 <span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">drop_na</span>(log_active_minutes, weight, area_id, strata)<span class="sc">|&gt;</span><span class="fu">select</span>(<span class="sc">-</span>freq_cyclist)</span>
-<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="fu">head</span>(survey_at)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(unit_id, time_id, area_id, strata, weight,</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>         active_minutes, log_active_minutes) <span class="sc">|&gt;</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">drop_na</span>(log_active_minutes, weight, area_id, strata)</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="fu">head</span>(survey_at)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output-display">
 <div class="kable-table">
 <table class="caption-top table table-sm table-striped small">
 <colgroup>
+<col style="width: 12%">
 <col style="width: 9%">
-<col style="width: 7%">
-<col style="width: 9%">
-<col style="width: 9%">
-<col style="width: 9%">
-<col style="width: 3%">
-<col style="width: 3%">
-<col style="width: 9%">
-<col style="width: 8%">
-<col style="width: 13%">
-<col style="width: 17%">
+<col style="width: 12%">
+<col style="width: 12%">
+<col style="width: 12%">
+<col style="width: 18%">
+<col style="width: 23%">
 </colgroup>
 <thead>
 <tr class="header">
@@ -480,10 +473,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <th style="text-align: left;">area_id</th>
 <th style="text-align: left;">strata</th>
 <th style="text-align: right;">weight</th>
-<th style="text-align: right;">sex</th>
-<th style="text-align: right;">age</th>
-<th style="text-align: right;">caraccess</th>
-<th style="text-align: left;">age_band</th>
 <th style="text-align: right;">active_minutes</th>
 <th style="text-align: right;">log_active_minutes</th>
 </tr>
@@ -495,10 +484,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td style="text-align: left;">W02000007</td>
 <td style="text-align: left;">W06000001</td>
 <td style="text-align: right;">0.7033577</td>
-<td style="text-align: right;">2</td>
-<td style="text-align: right;">69</td>
-<td style="text-align: right;">1</td>
-<td style="text-align: left;">65_plus</td>
 <td style="text-align: right;">18</td>
 <td style="text-align: right;">2.890372</td>
 </tr>
@@ -508,10 +493,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td style="text-align: left;">W02000006</td>
 <td style="text-align: left;">W06000001</td>
 <td style="text-align: right;">0.7033577</td>
-<td style="text-align: right;">2</td>
-<td style="text-align: right;">66</td>
-<td style="text-align: right;">1</td>
-<td style="text-align: left;">65_plus</td>
 <td style="text-align: right;">20</td>
 <td style="text-align: right;">2.995732</td>
 </tr>
@@ -521,10 +502,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td style="text-align: left;">W02000002</td>
 <td style="text-align: left;">W06000001</td>
 <td style="text-align: right;">0.7033577</td>
-<td style="text-align: right;">2</td>
-<td style="text-align: right;">67</td>
-<td style="text-align: right;">1</td>
-<td style="text-align: left;">65_plus</td>
 <td style="text-align: right;">49</td>
 <td style="text-align: right;">3.891820</td>
 </tr>
@@ -534,10 +511,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td style="text-align: left;">W02000003</td>
 <td style="text-align: left;">W06000001</td>
 <td style="text-align: right;">0.4728312</td>
-<td style="text-align: right;">1</td>
-<td style="text-align: right;">52</td>
-<td style="text-align: right;">1</td>
-<td style="text-align: left;">50_64</td>
 <td style="text-align: right;">42</td>
 <td style="text-align: right;">3.737670</td>
 </tr>
@@ -547,10 +520,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td style="text-align: left;">W02000002</td>
 <td style="text-align: left;">W06000001</td>
 <td style="text-align: right;">0.3820134</td>
-<td style="text-align: right;">2</td>
-<td style="text-align: right;">81</td>
-<td style="text-align: right;">0</td>
-<td style="text-align: left;">65_plus</td>
 <td style="text-align: right;">89</td>
 <td style="text-align: right;">4.488636</td>
 </tr>
@@ -560,10 +529,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td style="text-align: left;">W02000004</td>
 <td style="text-align: left;">W06000001</td>
 <td style="text-align: right;">0.5635623</td>
-<td style="text-align: right;">1</td>
-<td style="text-align: right;">71</td>
-<td style="text-align: right;">1</td>
-<td style="text-align: left;">65_plus</td>
 <td style="text-align: right;">30</td>
 <td style="text-align: right;">3.401197</td>
 </tr>

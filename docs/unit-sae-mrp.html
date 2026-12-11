@@ -410,44 +410,43 @@ window.Quarto = {
 <p>When detailed population counts are available for combinations of predictors used in a unit-level SAE model, poststratification can provide a fuller representation of the target population. It combines a model fitted to survey microdata with a poststratification table, then aggregates predictions across population cells using their population counts. This is the core principle of what is commonly known as Multilevel Regression with Poststratification (MRP).</p>
 <section id="estimation-approach" class="level2 unnumbered">
 <h2 class="unnumbered anchored" data-anchor-id="estimation-approach">Estimation approach</h2>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Component</th>
-<th>Definition</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><strong>Outcome</strong></td>
-<td>Weekly minutes of active travel, i.e.&nbsp;time spent walking or cycling to reach a destination (work, shops, school), not for leisure; simulated for this guide</td>
-</tr>
-<tr class="even">
-<td><strong>Estimand</strong></td>
-<td>Mean of log weekly minutes, reported as the geometric mean in minutes per week</td>
-</tr>
-<tr class="odd">
-<td><strong>Target population</strong></td>
-<td>Adults aged 16 and over living in Wales</td>
-</tr>
-<tr class="even">
-<td><strong>Geography</strong></td>
-<td>408 Middle Layer Super Output Areas (MSOAs, 2021 boundaries)</td>
-</tr>
-<tr class="odd">
-<td><strong>Time periods</strong></td>
-<td>Three survey waves: 2020-2021, 2022-2023 and 2024-2025</td>
-</tr>
-<tr class="even">
-<td><strong>Auxiliary data</strong></td>
-<td>Census 2021 MSOA summaries (mean adult age, female share, car-access share, population density), population counts by age band, sex and car access, and the MSOA adjacency graph</td>
-</tr>
-</tbody>
-</table>
+<div class="target-estimand callout callout-style-simple callout-note no-icon callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon no-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>Target estimand
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<div class="estimand-grid">
+<ul>
+<li><strong>Estimand:</strong> Mean of log weekly active travel minutes</li>
+<li><strong>Target population:</strong> Adults aged 16 and over living in Wales</li>
+<li><strong>Spatial:</strong> 408 MSOAs in Wales</li>
+<li><strong>Temporal:</strong> Over three survey periods 2020-2021, 2022-2023, and 2024-2025</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="auxiliary-data callout callout-style-simple callout-note no-icon callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon no-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>Auxiliary data required
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<ul>
+<li><strong>Respondent predictors:</strong> Age band, sex and car access from the survey.</li>
+<li><strong>Population counts for poststratification:</strong> Counts for each age-band × sex × car-access group within each MSOA, from Census 2021 and repeated for each survey wave.</li>
+<li><strong>Spatial information:</strong> The MSOA adjacency graph for the spatial model specifications.</li>
+</ul>
+</div>
+</div>
 <p>For this estimand, we model each respondent’s log weekly minutes of active travel using <code>age_band</code>, <code>sex</code>, <code>caraccess</code>, and spatial and temporal random effects in a Gaussian multilevel model. We predict the mean log-minutes for every <code>age_band</code> × <code>sex</code> × <code>caraccess</code> cell, then aggregate these predictions to <em>MSOA-year</em> estimates using the corresponding population counts. Because the model is linear on the log scale, the population-weighted average of the cell predictions is exactly the area mean of log-minutes, our target. Repeating this aggregation across posterior draws propagates uncertainty into the estimates.</p>
 <p>Compared with the unit-level model with area summaries, the poststratification table brings two gains. Age enters as five bands, so the model does not assume that active travel changes by the same percentage with every year of age. And each MSOA’s estimate reflects the joint age–sex–car-access composition of its population, not only its average age, female share and car-access share.</p>
 <p>The poststratification table is derived from the most recent UK census, giving the 2021 population count for each <code>age_band</code> × <code>sex</code> × <code>caraccess</code> cell within each MSOA. The model can estimate different outcomes for the 2023 and 2025 survey waves through its temporal and spatial effects, but the poststratification weights remain fixed at their 2021 values. This assumes that local age, sex, and car-access composition does not drastically change across survey years, or <span class="math inline">N_{jtc} = N_{jc,2021}</span>.</p>
@@ -467,7 +466,7 @@ window.Quarto = {
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>age_band_levels <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">"16_24"</span>, <span class="st">"25_34"</span>, <span class="st">"35_49"</span>, <span class="st">"50_64"</span>, <span class="st">"65_plus"</span>)</span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>poststrat_data <span class="ot">&lt;-</span> <span class="fu">read_csv</span>(</span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">file.path</span>(base_path, <span class="st">"clean"</span>, <span class="st">"poststrat_freqcyc_age_sex_car_21.csv"</span>),</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">file.path</span>(base_path, <span class="st">"clean"</span>, <span class="st">"poststrat_age_sex_car.csv"</span>),</span>
 <span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">show_col_types =</span> <span class="cn">FALSE</span></span>
 <span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
 <span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">transmute</span>(</span>
@@ -793,7 +792,7 @@ window.Quarto = {
 <tr class="even">
 <td style="text-align: right;">2021</td>
 <td style="text-align: left;">bym2</td>
-<td style="text-align: right;">8741.399</td>
+<td style="text-align: right;">8741.390</td>
 <td style="text-align: right;">0.231</td>
 <td style="text-align: right;">0.845</td>
 <td style="text-align: right;">0.523</td>
@@ -809,7 +808,7 @@ window.Quarto = {
 <tr class="even">
 <td style="text-align: right;">2023</td>
 <td style="text-align: left;">bym2</td>
-<td style="text-align: right;">4989.056</td>
+<td style="text-align: right;">4989.061</td>
 <td style="text-align: right;">0.216</td>
 <td style="text-align: right;">0.829</td>
 <td style="text-align: right;">0.736</td>
@@ -817,7 +816,7 @@ window.Quarto = {
 <tr class="odd">
 <td style="text-align: right;">2025</td>
 <td style="text-align: left;">iid</td>
-<td style="text-align: right;">14858.152</td>
+<td style="text-align: right;">14858.147</td>
 <td style="text-align: right;">0.240</td>
 <td style="text-align: right;">0.840</td>
 <td style="text-align: right;">NA</td>
@@ -825,10 +824,10 @@ window.Quarto = {
 <tr class="even">
 <td style="text-align: right;">2025</td>
 <td style="text-align: left;">bym2</td>
-<td style="text-align: right;">14819.825</td>
-<td style="text-align: right;">0.225</td>
+<td style="text-align: right;">14819.820</td>
+<td style="text-align: right;">0.226</td>
 <td style="text-align: right;">0.840</td>
-<td style="text-align: right;">0.508</td>
+<td style="text-align: right;">0.510</td>
 </tr>
 </tbody>
 </table>
@@ -944,15 +943,15 @@ window.Quarto = {
 <tbody>
 <tr class="odd">
 <td style="text-align: left;">M3 +CarAccess</td>
-<td style="text-align: right;">28440.19</td>
+<td style="text-align: right;">28441.01</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">M2 +Demographic</td>
-<td style="text-align: right;">28960.54</td>
+<td style="text-align: right;">28959.20</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">M1 +TempSpatial</td>
-<td style="text-align: right;">29445.67</td>
+<td style="text-align: right;">29446.53</td>
 </tr>
 </tbody>
 </table>
@@ -1001,51 +1000,51 @@ window.Quarto = {
 <tbody>
 <tr class="odd">
 <td style="text-align: left;">(Intercept)</td>
-<td style="text-align: right;">4.8780447</td>
-<td style="text-align: right;">4.7830360</td>
-<td style="text-align: right;">4.9730590</td>
-<td style="text-align: right;">13037.4</td>
+<td style="text-align: right;">4.8779453</td>
+<td style="text-align: right;">4.7829133</td>
+<td style="text-align: right;">4.9729843</td>
+<td style="text-align: right;">13036.0</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">age_band25_34</td>
-<td style="text-align: right;">-0.1362194</td>
-<td style="text-align: right;">-0.2346856</td>
-<td style="text-align: right;">-0.0377525</td>
+<td style="text-align: right;">-0.1362859</td>
+<td style="text-align: right;">-0.2347740</td>
+<td style="text-align: right;">-0.0377970</td>
 <td style="text-align: right;">-12.7</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">age_band35_49</td>
-<td style="text-align: right;">-0.2277388</td>
-<td style="text-align: right;">-0.3205508</td>
-<td style="text-align: right;">-0.1349260</td>
+<td style="text-align: right;">-0.2278005</td>
+<td style="text-align: right;">-0.3206331</td>
+<td style="text-align: right;">-0.1349671</td>
 <td style="text-align: right;">-20.4</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">age_band50_64</td>
-<td style="text-align: right;">-0.3190533</td>
-<td style="text-align: right;">-0.4092354</td>
-<td style="text-align: right;">-0.2288707</td>
+<td style="text-align: right;">-0.3192405</td>
+<td style="text-align: right;">-0.4094443</td>
+<td style="text-align: right;">-0.2290363</td>
 <td style="text-align: right;">-27.3</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">age_band65_plus</td>
-<td style="text-align: right;">-0.6168272</td>
-<td style="text-align: right;">-0.7056327</td>
-<td style="text-align: right;">-0.5280225</td>
+<td style="text-align: right;">-0.6170355</td>
+<td style="text-align: right;">-0.7058627</td>
+<td style="text-align: right;">-0.5282094</td>
 <td style="text-align: right;">-46.0</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">sexFemale</td>
-<td style="text-align: right;">-0.0520619</td>
-<td style="text-align: right;">-0.0838154</td>
-<td style="text-align: right;">-0.0203082</td>
+<td style="text-align: right;">-0.0520316</td>
+<td style="text-align: right;">-0.0837918</td>
+<td style="text-align: right;">-0.0202710</td>
 <td style="text-align: right;">-5.1</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">caraccess</td>
-<td style="text-align: right;">-0.5305459</td>
-<td style="text-align: right;">-0.5758297</td>
-<td style="text-align: right;">-0.4852620</td>
+<td style="text-align: right;">-0.5306028</td>
+<td style="text-align: right;">-0.5758964</td>
+<td style="text-align: right;">-0.4853094</td>
 <td style="text-align: right;">-41.2</td>
 </tr>
 </tbody>
@@ -1114,23 +1113,23 @@ window.Quarto = {
 <tr class="even">
 <td style="text-align: left;">M1 +TempSpatial</td>
 <td style="text-align: left;">Temporal SD</td>
-<td style="text-align: right;">0.000</td>
-<td style="text-align: right;">0.000</td>
-<td style="text-align: right;">0.480</td>
+<td style="text-align: right;">0.043</td>
+<td style="text-align: right;">0.008</td>
+<td style="text-align: right;">0.253</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">M1 +TempSpatial</td>
 <td style="text-align: left;">Spatial SD</td>
-<td style="text-align: right;">0.226</td>
-<td style="text-align: right;">0.191</td>
-<td style="text-align: right;">0.253</td>
+<td style="text-align: right;">0.229</td>
+<td style="text-align: right;">0.202</td>
+<td style="text-align: right;">0.263</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">M1 +TempSpatial</td>
 <td style="text-align: left;">Spatial mixing (phi)</td>
-<td style="text-align: right;">0.640</td>
-<td style="text-align: right;">0.416</td>
-<td style="text-align: right;">0.804</td>
+<td style="text-align: right;">0.643</td>
+<td style="text-align: right;">0.454</td>
+<td style="text-align: right;">0.832</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">M2 +Demographic</td>
@@ -1142,51 +1141,51 @@ window.Quarto = {
 <tr class="even">
 <td style="text-align: left;">M2 +Demographic</td>
 <td style="text-align: left;">Temporal SD</td>
-<td style="text-align: right;">0.043</td>
-<td style="text-align: right;">0.013</td>
-<td style="text-align: right;">0.166</td>
+<td style="text-align: right;">0.044</td>
+<td style="text-align: right;">0.028</td>
+<td style="text-align: right;">0.072</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">M2 +Demographic</td>
 <td style="text-align: left;">Spatial SD</td>
-<td style="text-align: right;">0.217</td>
-<td style="text-align: right;">0.190</td>
-<td style="text-align: right;">0.250</td>
+<td style="text-align: right;">0.214</td>
+<td style="text-align: right;">0.186</td>
+<td style="text-align: right;">0.246</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">M2 +Demographic</td>
 <td style="text-align: left;">Spatial mixing (phi)</td>
-<td style="text-align: right;">0.612</td>
-<td style="text-align: right;">0.397</td>
-<td style="text-align: right;">0.799</td>
+<td style="text-align: right;">0.572</td>
+<td style="text-align: right;">0.347</td>
+<td style="text-align: right;">0.769</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">M3 +CarAccess</td>
 <td style="text-align: left;">Individual SD</td>
-<td style="text-align: right;">0.842</td>
+<td style="text-align: right;">0.843</td>
 <td style="text-align: right;">0.831</td>
 <td style="text-align: right;">0.854</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">M3 +CarAccess</td>
 <td style="text-align: left;">Temporal SD</td>
-<td style="text-align: right;">0.042</td>
-<td style="text-align: right;">0.027</td>
-<td style="text-align: right;">0.068</td>
+<td style="text-align: right;">0.018</td>
+<td style="text-align: right;">0.003</td>
+<td style="text-align: right;">0.084</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">M3 +CarAccess</td>
 <td style="text-align: left;">Spatial SD</td>
-<td style="text-align: right;">0.212</td>
-<td style="text-align: right;">0.185</td>
-<td style="text-align: right;">0.245</td>
+<td style="text-align: right;">0.213</td>
+<td style="text-align: right;">0.189</td>
+<td style="text-align: right;">0.249</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">M3 +CarAccess</td>
 <td style="text-align: left;">Spatial mixing (phi)</td>
-<td style="text-align: right;">0.516</td>
-<td style="text-align: right;">0.298</td>
-<td style="text-align: right;">0.729</td>
+<td style="text-align: right;">0.598</td>
+<td style="text-align: right;">0.413</td>
+<td style="text-align: right;">0.823</td>
 </tr>
 </tbody>
 </table>
@@ -1354,80 +1353,80 @@ window.Quarto = {
 <tr class="odd">
 <td style="text-align: left;">W02000001</td>
 <td style="text-align: right;">2021</td>
-<td style="text-align: right;">4.028178</td>
-<td style="text-align: right;">0.0150237</td>
-<td style="text-align: right;">3.786327</td>
-<td style="text-align: right;">4.244304</td>
-<td style="text-align: right;">0.4579769</td>
-<td style="text-align: right;">56.44127</td>
-<td style="text-align: right;">44.09414</td>
-<td style="text-align: right;">69.70720</td>
-<td style="text-align: right;">25.61307</td>
+<td style="text-align: right;">4.025887</td>
+<td style="text-align: right;">0.0120354</td>
+<td style="text-align: right;">3.826532</td>
+<td style="text-align: right;">4.232238</td>
+<td style="text-align: right;">0.4057058</td>
+<td style="text-align: right;">55.84022</td>
+<td style="text-align: right;">45.90307</td>
+<td style="text-align: right;">68.87119</td>
+<td style="text-align: right;">22.96811</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">W02000001</td>
 <td style="text-align: right;">2023</td>
-<td style="text-align: right;">4.097381</td>
-<td style="text-align: right;">0.0147752</td>
-<td style="text-align: right;">3.851464</td>
-<td style="text-align: right;">4.313366</td>
-<td style="text-align: right;">0.4619023</td>
-<td style="text-align: right;">60.23725</td>
-<td style="text-align: right;">47.06191</td>
-<td style="text-align: right;">74.69150</td>
-<td style="text-align: right;">27.62959</td>
+<td style="text-align: right;">4.091886</td>
+<td style="text-align: right;">0.0121444</td>
+<td style="text-align: right;">3.893771</td>
+<td style="text-align: right;">4.292919</td>
+<td style="text-align: right;">0.3991480</td>
+<td style="text-align: right;">59.65943</td>
+<td style="text-align: right;">49.09566</td>
+<td style="text-align: right;">73.17975</td>
+<td style="text-align: right;">24.08409</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">W02000001</td>
 <td style="text-align: right;">2025</td>
-<td style="text-align: right;">4.104556</td>
-<td style="text-align: right;">0.0145099</td>
-<td style="text-align: right;">3.854029</td>
-<td style="text-align: right;">4.323135</td>
-<td style="text-align: right;">0.4691060</td>
-<td style="text-align: right;">60.91224</td>
-<td style="text-align: right;">47.18279</td>
-<td style="text-align: right;">75.42474</td>
-<td style="text-align: right;">28.24194</td>
+<td style="text-align: right;">4.100392</td>
+<td style="text-align: right;">0.0120997</td>
+<td style="text-align: right;">3.893685</td>
+<td style="text-align: right;">4.313698</td>
+<td style="text-align: right;">0.4200136</td>
+<td style="text-align: right;">60.26847</td>
+<td style="text-align: right;">49.09145</td>
+<td style="text-align: right;">74.71631</td>
+<td style="text-align: right;">25.62486</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">W02000002</td>
 <td style="text-align: right;">2021</td>
-<td style="text-align: right;">3.857662</td>
-<td style="text-align: right;">0.0106734</td>
-<td style="text-align: right;">3.678039</td>
-<td style="text-align: right;">4.058265</td>
-<td style="text-align: right;">0.3802259</td>
-<td style="text-align: right;">47.17214</td>
-<td style="text-align: right;">39.56874</td>
-<td style="text-align: right;">57.87384</td>
-<td style="text-align: right;">18.30509</td>
+<td style="text-align: right;">3.859727</td>
+<td style="text-align: right;">0.0108930</td>
+<td style="text-align: right;">3.661344</td>
+<td style="text-align: right;">4.054538</td>
+<td style="text-align: right;">0.3931934</td>
+<td style="text-align: right;">47.21280</td>
+<td style="text-align: right;">38.91363</td>
+<td style="text-align: right;">57.65851</td>
+<td style="text-align: right;">18.74488</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">W02000002</td>
 <td style="text-align: right;">2023</td>
-<td style="text-align: right;">3.926864</td>
-<td style="text-align: right;">0.0109042</td>
-<td style="text-align: right;">3.734412</td>
-<td style="text-align: right;">4.120844</td>
-<td style="text-align: right;">0.3864321</td>
-<td style="text-align: right;">50.68404</td>
-<td style="text-align: right;">41.86341</td>
-<td style="text-align: right;">61.61123</td>
-<td style="text-align: right;">19.74782</td>
+<td style="text-align: right;">3.925727</td>
+<td style="text-align: right;">0.0111781</td>
+<td style="text-align: right;">3.724737</td>
+<td style="text-align: right;">4.124829</td>
+<td style="text-align: right;">0.4000920</td>
+<td style="text-align: right;">50.56214</td>
+<td style="text-align: right;">41.46034</td>
+<td style="text-align: right;">61.85725</td>
+<td style="text-align: right;">20.39691</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">W02000002</td>
 <td style="text-align: right;">2025</td>
-<td style="text-align: right;">3.934040</td>
-<td style="text-align: right;">0.0106149</td>
-<td style="text-align: right;">3.755074</td>
-<td style="text-align: right;">4.132268</td>
-<td style="text-align: right;">0.3771942</td>
-<td style="text-align: right;">50.99648</td>
-<td style="text-align: right;">42.73738</td>
-<td style="text-align: right;">62.31911</td>
-<td style="text-align: right;">19.58173</td>
+<td style="text-align: right;">3.934232</td>
+<td style="text-align: right;">0.0109219</td>
+<td style="text-align: right;">3.715447</td>
+<td style="text-align: right;">4.129963</td>
+<td style="text-align: right;">0.4145160</td>
+<td style="text-align: right;">50.85045</td>
+<td style="text-align: right;">41.07693</td>
+<td style="text-align: right;">62.17561</td>
+<td style="text-align: right;">21.09867</td>
 </tr>
 </tbody>
 </table>

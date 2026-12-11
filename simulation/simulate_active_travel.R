@@ -12,7 +12,7 @@
 #    area  = density effect + BYM2-type field (ICAR + iid) on MSOA map
 #    e_i   ~ Normal(0, sigma_e^2)
 #
-#  Inputs: simulation/sim_input/
+#  Inputs: simulation/sim_input/ (starting.csv, pop.csv and boundaries)
 #  Outputs (folder "simulation/sim_output"):
 #    data_active_travel.csv    original data + age_band, active_minutes,
 #                              log_active_minutes
@@ -55,7 +55,8 @@ age_levels <- names(b_age)
 
 ## ---- 1. Data ------------------------------------------------------------
 s <- read.csv(sample_path, check.names = FALSE)
-s <- s[, names(s) != "", drop = FALSE]   # drop blank row-number column
+s <- s[, c("unit_id", "time_id", "area_id", "strata", "weight",
+           "sex", "age", "caraccess")]
 p <- read.csv(pop_path, check.names = FALSE)
 
 # Ages are not whole numbers (e.g. 24.4 = aged 24), so bands are closed on the

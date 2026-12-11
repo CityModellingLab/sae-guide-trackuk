@@ -192,7 +192,7 @@ Each survey respondent requires a design weight and other survey design componen
 - Use `SampleAdultWeight` in the 2020-2021 and 2024-2025 survey waves, where the active travel module was asked to the main sample.
 - Use `SampleTravelWeight` in the 2022-2023 survey wave, where the active travel module was asked to only a subsample.
 
-The cleaned survey file has *one row per respondent-wave*, with the respondent's characteristics used as unit-level predictors:
+The cleaned survey file has *one row per respondent-wave*:
 
 | Column | Meaning |
 |---|---|
@@ -205,10 +205,10 @@ The cleaned survey file has *one row per respondent-wave*, with the respondent's
 
 
 ```{r}
-#| label: data-survey-indicator
+#| label: data-survey-input
 
 read_csv(
-  file.path(base_path, "clean", "surveyind_freqcyc.csv"),
+  file.path(base_path, "clean", "survey_input.csv"),
   show_col_types = FALSE
 ) |>
   select(unit_id, time_id, area_id, strata, weight, age, sex, caraccess) |>
@@ -277,14 +277,14 @@ set.seed(sim_seed)
 age_levels <- names(b_age)
 
 survey_sim <- read_csv(
-  file.path(base_path, "clean", "surveyind_freqcyc.csv"),
+  file.path(base_path, "clean", "survey_input.csv"),
   show_col_types = FALSE
 ) |>
-  select(!starts_with("...")) |>  # drop an unnamed row-number column, if any
+  select(unit_id, time_id, area_id, strata, weight, sex, age, caraccess) |>
   as.data.frame()
 
 population <- read_csv(
-  file.path(base_path, "clean", "poststrat_freqcyc_age_sex_car_21.csv"),
+  file.path(base_path, "clean", "poststrat_age_sex_car.csv"),
   show_col_types = FALSE
 ) |>
   mutate(sex = c("1" = "Male", "2" = "Female")[as.character(sex)]) |>

@@ -82,6 +82,11 @@ The previous direct-estimation results show that survey coverage is often too sp
 
 {{< include assets/target-estimand.qmd >}}
 
+::: {.callout-note .auxiliary-data appearance="simple" icon=false title="Auxiliary data required"}
+- **Area-level predictors:** Mean adult age, population density and adult car-access share for each MSOA, from Census 2021.
+- **Spatial information:** The MSOA adjacency graph for the spatial model specifications.
+:::
+
 In a Fay--Herriot style area-level SAE model, each direct estimate for an *MSOA--year* cell is treated as a noisy measurement of the underlying area mean of log weekly active travel minutes. Its sampling variance determines how much weight the model gives to the local survey evidence. The model works on the log scale throughout; estimates are back-transformed to geometric means in minutes per week only for reporting.
 
 The model combines MSOA-level predictors (average age, population density, share of residents with access to a car, etc.) with spatial and temporal random effects to share information across areas and survey years. Where direct evidence is strong, the estimate remains close to the direct estimate. Where it is weak or unavailable, the estimate relies more heavily on the predictors and random effects.
@@ -106,7 +111,7 @@ head(direct_at)
 #| label: fh-load-predictors
 
 area_predictors <- read_csv(
-  file.path(base_path, "clean", "areapred_freqcyc.csv"),
+  file.path(base_path, "clean", "area_predictors.csv"),
   show_col_types = FALSE
 ) |>
   select(area_id, age_adult_mean, caraccess_adult_share, pop_density) |>

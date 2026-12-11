@@ -76,6 +76,12 @@ When respondent-level predictors are available, unit-level SAE models the indivi
 
 {{< include assets/target-estimand.qmd >}}
 
+::: {.callout-note .auxiliary-data appearance="simple" icon=false title="Auxiliary data required"}
+- **Respondent predictors:** Age, sex and car access from the survey.
+- **Population summaries for aggregation:** Mean adult age, adult female share and adult car-access share for each MSOA, from Census 2021 and held fixed across survey waves.
+- **Spatial information:** The MSOA adjacency graph for the spatial model specifications.
+:::
+
 There are several unit-level SAE frameworks. This guide uses a Bayesian extension of the Battese--Harter--Fuller (nested-error) model, which was designed for continuous outcomes. It models each respondent's log weekly minutes of active travel using predictors available in the survey microdata, with a Gaussian likelihood. Final small-area estimates are produced by applying the fitted model to area-level summaries of those predictors.
 
 Here, log-minutes are modelled with spatial, and later temporal, random effects. The model specifications progressively add the unit-level predictors `age`, `sex`, and `caraccess`. Aggregation with predictor summaries assumes that these summaries adequately represent the target population in each *MSOA-year cell*.
@@ -116,7 +122,7 @@ head(model_data)
 #| label: bhf-agg-data
 
 area_predictors <- read_csv(
-  file.path(base_path, "clean", "areapred_freqcyc.csv"),
+  file.path(base_path, "clean", "area_predictors.csv"),
   show_col_types = FALSE
 ) |>
   select(
